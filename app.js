@@ -1,7 +1,7 @@
 'use strict';
 /* Reload Log — reloading + range data, all stored on this device (IndexedDB). */
 
-const APP_VERSION = '1.17.0';
+const APP_VERSION = '1.18.0';
 const GR_TO_G = 0.06479891;
 const MOA_MM_PER_100M = 29.0888;
 const COLS = ['rifles', 'bullets', 'powders', 'primers', 'brass', 'loads', 'batches', 'sessions'];
@@ -298,6 +298,7 @@ const brassTitle = b => b ? [b.userLot != null && b.userLot !== '' ? 'Lot ' + b.
 const nBrass = b => b ? brassTitle(b) + (b.mark ? ` [${b.mark}]` : '') : '?';
 const nextUserLot = () => S.brass.reduce((m, b) => Math.max(m, +b.userLot || 0), 0) + 1;
 function migrateUnits() {
+  S.bullets.forEach(b => { if (b.diameter) { const d = normDiameter(b.diameter); if (d !== b.diameter) b.diameter = d; } });
   S.rifles.forEach(r => {
     if (r.barrelLen == null && r.barrel) { const m = String(r.barrel).match(/(\d+(?:[.,]\d+)?)/); if (m) { const v = parseFloat(m[1].replace(',', '.')); r.barrelLen = /mm/i.test(r.barrel) || v > 60 ? v : v * 25.4; delete r.barrel; } }
   });
@@ -445,14 +446,23 @@ function combineLots(kind, ids) {
 }
 /* ---------- component search & group filter ---------- */
 // Calibre group from a free-text diameter: ".375", "0.375", "375 H&H" → ".375"; "7mm" stays "7mm".
-function calGroup(d) {
-  const t = String(d || '').trim(); if (!t) return '';
-  const m = t.match(/\d*\.?\d+/); if (!m) return t;
-  const n = +m[0];
-  if (n > 0 && n < 1) return '.' + String(+n.toFixed(3)).split('.')[1];
-  if (n >= 100 && n < 1000 && !/mm/i.test(t)) return '.' + Math.round(n);
-  return t;
+/* Bullet diameter in inches, written the way it's known: .308 (also for .3 / .30 / .300), .40 (for .4 / .400),
+   otherwise 3 decimals with at least 2 kept (.224, .264, .45). Millimetre sizes are left as typed. */
+function normDiameter(d) {
+  const t = String(d ?? '').trim(); if (!t || /mm/i.test(t)) return t;
+  const m = t.replace(',', '.').match(/\d*\.?\d+/); if (!m) return t;
+  let n = +m[0];
+  if (n >= 100 && n < 1000 && !/\./.test(m[0])) n /= 1000;
+  else if (n >= 17 && n < 100 && !/\./.test(m[0])) n /= 100;
+  if (!(n > 0 && n < 1)) return t;
+  const r = Math.round(n * 1000) / 1000;
+  if (r === 0.3) return '.308';
+  if (r === 0.4) return '.40';
+  let f = r.toFixed(3).replace(/^0/, '');
+  while (f.length > 3 && f.endsWith('0')) f = f.slice(0, -1);
+  return f;
 }
+const calGroup = d => normDiameter(d);
 const FILTER_GROUPS = {
   bullet: [['Calibre', b => calGroup(b.diameter)], ['Maker', b => (b.maker || '').trim()], ['Weight', b => b.weight != null && b.weight !== '' ? b.weight + 'gr' : '']],
   powder: [['Maker', p => (p.maker || '').trim()], ['Powder', p => (p.name || '').trim()]],
@@ -662,7 +672,7 @@ function bulletForm(b, preset) {
       ...scanFields('Bullets per box, e.g. 100'),
       { k: 'notes', label: 'Notes', type: 'textarea' }
     ],
-    onSave: o => { const prev = b ? b.status || 'stock' : 'stock'; const n = upsert('bullets', b, o); applyStatus('bullet', n, prev); learn('bullet', o); },
+    onSave: o => { if (o.diameter) o.diameter = normDiameter(o.diameter); const prev = b ? b.status || 'stock' : 'stock'; const n = upsert('bullets', b, o); applyStatus('bullet', n, prev); learn('bullet', o); },
     onDelete: b && (() => inUse('loads use this bullet', S.loads.filter(l => l.bulletId === b.id).length) || remove('bullets', b.id))
   });
 }
@@ -1140,7 +1150,7 @@ function applyPhotoData(d, kindHint) {
   }
   const base = { _intro: intro, maker: d.maker || '', name: d.name || '', lot: d.lot || '', barcode: code };
   let p;
-  if (kind === 'bullet') p = { ...base, weight: num(d.weight_gr), diameter: d.diameter || '', bc: d.bc || '', qtyBought: q, packQty: q };
+  if (kind === 'bullet') p = { ...base, weight: num(d.weight_gr), diameter: normDiameter(d.diameter || ''), bc: d.bc || '', qtyBought: q, packQty: q };
   if (kind === 'primer') p = { ...base, size: PRIMER_SIZES.some(x => x[0] === d.primer_type) ? d.primer_type : '', qtyBought: q, packQty: q };
   if (kind === 'powder') { const g = q == null ? null : unit === 'kg' ? q * 1000 : unit === 'lb' ? Math.round(q * 453.59) : q; p = { ...base, grams: g, packQty: g }; }
   if (kind === 'brass') p = { _intro: intro, barcode: code, headstamp: d.maker || '', calibre: d.calibre || '', count: q, packQty: q, makerLot: d.lot || '' };
