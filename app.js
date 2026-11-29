@@ -1,7 +1,7 @@
 'use strict';
 /* Reload Log — reloading + range data, all stored on this device (IndexedDB). */
 
-const APP_VERSION = '1.18.0';
+const APP_VERSION = '1.19.0';
 const GR_TO_G = 0.06479891;
 const MOA_MM_PER_100M = 29.0888;
 const COLS = ['rifles', 'bullets', 'powders', 'primers', 'brass', 'loads', 'batches', 'sessions'];
@@ -501,8 +501,22 @@ function compListView(kind, act, newAct, sub, unit) {
   const live = S[col].filter(x => !isFinished(x)), done = S[col].filter(isFinished);
   const dups = dupGroups(kind).map(g => `<div class="alert">${g.length} entries are the same product and lot <b>${esc(lotLabel(kind, g[0]))}</b>. <button class="btn sm" data-act="combine" data-kind="${kind}" data-ids="${g.map(x => x.id).join(',')}">Combine</button></div>`).join('');
   const cardFor = x => `<div class="fitem" data-kind="${kind}" data-s="${esc(compSearchText(kind, x))}" data-g="${esc(JSON.stringify(Object.fromEntries(FILTER_GROUPS[kind].map(([g, fn]) => [g, fn(x)]))))}">${stockCard(act, x.id, lotLabel(kind, x), [...sub(x), packInfo(kind, x)], compLeft(kind, x), +x[qk] || 0, unit, statusPillFor(x))}</div>`;
+  /* Powder: all lots of the same powder (e.g. Somchem S335) show as ONE card with the total left; open it to see each lot. */
+  const groupFor = lots => {
+    if (kind !== 'powder' || lots.length < 2) return lots.map(cardFor).join('');
+    const x0 = lots[0], key = pkey(kind, x0), open = (query.openPg = query.openPg || {})[key];
+    const left = lots.reduce((t, x) => t + Math.max(0, compLeft(kind, x)), 0), bought = lots.reduce((t, x) => t + (+x[qk] || 0), 0);
+    let cOpen = 0, cSealed = 0; lots.forEach(x => { const pq = +x.packQty || 0, l = Math.max(0, compLeft(kind, x)); if (!pq) return; const full = Math.floor(l / pq + 1e-6); cSealed += full; if (l - full * pq > pq * 0.002) cOpen++; });
+    const tubs = cOpen + cSealed ? `${cOpen + cSealed} ${cOpen + cSealed === 1 ? 'tub' : 'tubs'}${cOpen ? ` (${cOpen} open${cSealed ? `, ${cSealed} sealed` : ''})` : ' sealed'}` : '';
+    const pct = bought ? Math.max(0, Math.min(100, left / bought * 100)) : 0;
+    return `<details class="card fitem pgroup" data-pg="${esc(key)}"${open ? ' open' : ''} data-kind="${kind}" data-s="${esc(lots.map(x => compSearchText(kind, x)).join(' '))}" data-g="${esc(JSON.stringify(Object.fromEntries(FILTER_GROUPS[kind].map(([g, fn]) => [g, fn(x0)]))))}">
+      <summary style="cursor:pointer;list-style:none"><div class="row"><div class="grow"><div class="ttl">${esc(lotLabel(kind, { ...x0, lot: '' }))} ${lots.some(x => x.status === 'open') ? pill('ok', 'OPEN') : ''}</div><div class="sub">${lots.length} lots${tubs ? ' · ' + tubs : ''} · tap to see each lot</div></div><div class="ttl mono">${fx(left, 0)}${unit}</div></div>${bought ? `<div class="bar"><i style="width:${pct}%"></i></div><div class="sub">of ${fx(bought, 0)}${unit} bought (all lots)</div>` : ''}</summary>
+      <div style="margin-top:10px">${lots.map(x => stockCard(act, x.id, 'Lot ' + (x.lot || '(no lot no.)'), [...sub(x), packInfo(kind, x)], compLeft(kind, x), +x[qk] || 0, unit, statusPillFor(x))).join('')}</div></details>`;
+  };
+  const groups = []; const gi = new Map();
+  live.forEach(x => { const k = kind === 'powder' ? pkey(kind, x) : x.id; if (!gi.has(k)) { gi.set(k, groups.length); groups.push([]); } groups[gi.get(k)].push(x); });
   return `<div class="btns"><button class="btn pri" data-act="${newAct}">+ New</button><button class="btn" data-act="scan" data-kind="${kind}">▦ Scan</button><button class="btn" data-act="photo" data-kind="${kind}">📷 Photo</button></div>
-    ${S[col].length > 1 ? compFilterBar(kind, S[col]) : ''}${dups}${live.map(cardFor).join('') || empty('Nothing in stock.')}
+    ${S[col].length > 1 ? compFilterBar(kind, S[col]) : ''}${dups}${groups.map(groupFor).join('') || empty('Nothing in stock.')}
     ${done.length ? `<details class="card"><summary class="sub" style="cursor:pointer">Finished (${done.length}) — kept for history</summary>${done.map(cardFor).join('')}</details>` : ''}`;
 }
 
@@ -1742,6 +1756,7 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => { const k = e.target.dataset && e.target.dataset.csearch; if (k) { compFilter(k).q = e.target.value; applyCompFilter(k); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+document.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.pg) (query.openPg = query.openPg || {})[d.dataset.pg] = d.open; }, true);
 $('#back').onclick = () => history.length > 1 ? history.back() : (location.hash = '#/home');
 window.addEventListener('hashchange', () => { closeModal(); render(); });
 

@@ -84,3 +84,6 @@ select:focus,input:focus,textarea:focus{outline:2px solid var(--acc);outline-off
 .chip.on{background:var(--acc);color:#14171a;border-color:var(--acc);font-weight:600}
 .fitem[hidden]{display:none}
 .fbar a{color:var(--acc)}
+.pgroup summary::-webkit-details-marker{display:none}
+.pgroup[open]>summary{border-bottom:1px solid var(--line);padding-bottom:10px}
+.pgroup .card{background:var(--card2);margin-bottom:8px}
