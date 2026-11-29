@@ -1,7 +1,7 @@
 'use strict';
 /* Reload Log — reloading + range data, all stored on this device (IndexedDB). */
 
-const APP_VERSION = '1.19.0';
+const APP_VERSION = '1.20.0';
 const GR_TO_G = 0.06479891;
 const MOA_MM_PER_100M = 29.0888;
 const COLS = ['rifles', 'bullets', 'powders', 'primers', 'brass', 'loads', 'batches', 'sessions'];
@@ -368,8 +368,8 @@ function roundCost(l, brassId, b) {
 const batchCost = b => b.cost || roundCost(get('loads', b.loadId), b.brassId, b);
 const costNote = c => c && c.missing.length ? ` <span class="sub">(no price: ${c.missing.join(', ')})</span>` : '';
 function costBreakdown(c, extra = '') {
-  if (!c || c.total == null) return '<div class="alert">No component prices yet — add them under Setup (bullets, powder, primers, brass) to see cost per round.</div>';
-  return `<div class="card kv" style="margin-top:0"><div>Per round<b>${money(c.total)}</b></div>${extra}<div>Bullet<b>${money(c.bullet)}</b></div><div>Powder<b>${money(c.powder)}</b></div><div>Primer<b>${money(c.primer)}</b></div><div>Brass (per firing)<b>${money(c.brass)}</b></div></div>${c.missing.length ? `<div class="sub">Excludes ${c.missing.join(', ')} — no price recorded.</div>` : ''}`;
+  if (!c || c.total == null) return '<div class="alert">No component prices yet — add them under Setup (bullets, propellant, primers, brass) to see cost per round.</div>';
+  return `<div class="card kv" style="margin-top:0"><div>Per round<b>${money(c.total)}</b></div>${extra}<div>Bullet<b>${money(c.bullet)}</b></div><div>Propellant<b>${money(c.powder)}</b></div><div>Primer<b>${money(c.primer)}</b></div><div>Brass (per firing)<b>${money(c.brass)}</b></div></div>${c.missing.length ? `<div class="sub">Excludes ${c.missing.join(', ')} — no price recorded.</div>` : ''}`;
 }
 const priceFields = (forWhat, def) => [
   { type: 'section', label: 'Price (for cost per round)' },
@@ -465,7 +465,7 @@ function normDiameter(d) {
 const calGroup = d => normDiameter(d);
 const FILTER_GROUPS = {
   bullet: [['Calibre', b => calGroup(b.diameter)], ['Maker', b => (b.maker || '').trim()], ['Weight', b => b.weight != null && b.weight !== '' ? b.weight + 'gr' : '']],
-  powder: [['Maker', p => (p.maker || '').trim()], ['Powder', p => (p.name || '').trim()]],
+  powder: [['Maker', p => (p.maker || '').trim()], ['Propellant', p => (p.name || '').trim()]],
   primer: [['Type', p => p.size || ''], ['Maker', p => (p.maker || '').trim()]]
 };
 const compFilter = kind => (query.cf = query.cf || {})[kind] = query.cf[kind] || { q: '', g: {} };
@@ -692,11 +692,11 @@ function bulletForm(b, preset) {
 }
 function powderForm(p, preset) {
   openForm({
-    title: p ? 'Edit powder' : 'New powder', values: p || preset,
+    title: p ? 'Edit propellant' : 'New propellant', values: p || preset,
     fields: [
       { k: 'maker', label: 'Maker', req: true, ph: 'Somchem / Hodgdon' },
-      { k: 'name', label: 'Powder', req: true, ph: 'S365 / Varget' },
-      { k: 'lot', label: 'Lot number', photo: true, full: true, help: 'Add each new powder lot separately — burn rates vary between lots.' },
+      { k: 'name', label: 'Propellant', req: true, ph: 'S365 / Varget' },
+      { k: 'lot', label: 'Lot number', photo: true, full: true, help: 'Add each new propellant lot separately — burn rates vary between lots.' },
       { k: 'status', label: 'Status', type: 'select', noBlank: true, options: STATUS_OPTS, def: 'stock', full: true, help: 'Open = the tub you are loading from now. Finished = empty; the scale difference is written off.' },
       { k: 'grams', label: 'Total bought (grams)', type: 'num', full: true, help: 'For this lot, e.g. one 1 kg tub = 1000; two tubs of the same lot = 2000.' },
       ...priceFields('grams', 1000),
@@ -704,7 +704,7 @@ function powderForm(p, preset) {
       { k: 'notes', label: 'Notes', type: 'textarea' }
     ],
     onSave: o => { const prev = p ? p.status || 'stock' : 'stock'; const n = upsert('powders', p, o); applyStatus('powder', n, prev); learn('powder', o); },
-    onDelete: p && (() => inUse('loads use this powder', S.loads.filter(l => l.powderId === p.id).length) || remove('powders', p.id))
+    onDelete: p && (() => inUse('loads use this propellant', S.loads.filter(l => l.powderId === p.id).length) || remove('powders', p.id))
   });
 }
 function primerForm(p, preset) {
@@ -774,7 +774,7 @@ function needComponents() {
   const miss = [];
   if (!S.rifles.length) miss.push('a rifle');
   if (!S.bullets.length) miss.push('a bullet');
-  if (!S.powders.length) miss.push('a powder');
+  if (!S.powders.length) miss.push('a propellant');
   if (!S.primers.length) miss.push('a primer');
   if (miss.length) { alert('First add ' + miss.join(', ') + ' under Setup.'); location.hash = '#/setup'; return true; }
   return false;
@@ -796,7 +796,7 @@ function loadForm(l, copyFrom) {
       { k: 'name', label: 'Load name', full: true, ph: 'e.g. 308 168SMK S365 44.0' },
       { k: 'rifleId', label: 'Rifle', type: 'select', req: true, options: opts('rifles', nRifle), full: true },
       { k: 'bulletId', label: 'Bullet', type: 'select', req: true, options: prodOpts('bullet', v.bulletId), full: true },
-      { k: 'powderId', label: 'Powder', type: 'select', req: true, options: prodOpts('powder', v.powderId), full: true },
+      { k: 'powderId', label: 'Propellant', type: 'select', req: true, options: prodOpts('powder', v.powderId), full: true },
       { k: 'primerId', label: 'Primer', type: 'select', req: true, options: prodOpts('primer', v.primerId) },
       { k: 'brassId', label: 'Brass lot (default)', type: 'select', options: opts('brass', nBrass, b => !b.retired) },
       { k: 'charge', label: 'Charge (gr)', type: 'num', req: true },
@@ -832,7 +832,7 @@ function batchForm(b, preset) {
   const rf = !b && preset && preset.rifleId ? get('rifles', preset.rifleId) : null;
   const bl = b && get('loads', b.loadId);
   if (b) ['bullet', 'powder', 'primer'].forEach(k => { if (!v[k + 'Lot']) { const x = lotOf(k, b, bl); if (x) v[k + 'Lot'] = x.id; } });
-  const lotFields = b && bl ? [{ type: 'section', label: 'Lots used' }, ...['bullet', 'powder', 'primer'].map(k => ({ k: k + 'Lot', label: k[0].toUpperCase() + k.slice(1) + ' lot', type: 'select', noBlank: true, full: true, options: sameProduct(k, get(KIND_COL[k], bl[k + 'Id']) || {}).map(x => [x.id, lotLabel(k, x) + (isFinished(x) ? ' (finished)' : '')]) }))] : [];
+  const lotFields = b && bl ? [{ type: 'section', label: 'Lots used' }, ...['bullet', 'powder', 'primer'].map(k => ({ k: k + 'Lot', label: KIND_LABEL[k] + ' lot', type: 'select', noBlank: true, full: true, options: sameProduct(k, get(KIND_COL[k], bl[k + 'Id']) || {}).map(x => [x.id, lotLabel(k, x) + (isFinished(x) ? ' (finished)' : '')]) }))] : [];
   if (!b && v.loadId && !v.brassId) { const l = get('loads', v.loadId); if (l && l.brassId) v.brassId = l.brassId; }
   openForm({
     title: b ? 'Edit batch ' + (b.no || '') : 'Load a batch' + (rf ? ' — ' + rf.name : ''), values: v, hintTop: true,
@@ -861,12 +861,12 @@ function batchForm(b, preset) {
         if (!b) {
           if (prodLeft('bullet', bu) < q) need.push('bullets');
           if (prodLeft('primer', pr) < q) need.push('primers');
-          if (prodLeft('powder', pw) < q * (+l.charge || 0) * GR_TO_G) need.push('powder');
+          if (prodLeft('powder', pw) < q * (+l.charge || 0) * GR_TO_G) need.push('propellant');
           const lots = ['bullet', 'powder', 'primer'].map(k => [k, lotOf(k, null, l)]);
           h += `<div class="sub" style="margin-bottom:6px">Lots used (the open ones): ${lots.map(([k, x]) => `<b>${esc(lotLabel(k, x))}</b>${x && x.status !== 'open' ? ' <span class="pill acc">will be opened</span>' : ''}`).join(' · ')}</div>`;
-          lots.forEach(([k, x]) => { if (!x) return; const left = compLeft(k, x), use = k === 'powder' ? q * (+l.charge || 0) * GR_TO_G : q; if (q && left < use && prodLeft(k, x) >= use) h += `<div class="alert">The open ${k} lot has only ${fx(left, 0)}${k === 'powder' ? ' g' : ''} left. If it runs out, load the rest as a second batch after opening the next lot.</div>`; });
+          lots.forEach(([k, x]) => { if (!x) return; const left = compLeft(k, x), use = k === 'powder' ? q * (+l.charge || 0) * GR_TO_G : q; if (q && left < use && prodLeft(k, x) >= use) h += `<div class="alert">The open ${KIND_LABEL[k].toLowerCase()} lot has only ${fx(left, 0)}${k === 'powder' ? ' g' : ''} left. If it runs out, load the rest as a second batch after opening the next lot.</div>`; });
         }
-        h += `<div class="card" style="margin-bottom:8px"><div class="sub">${esc(nBullet(bu))} · ${esc(pw ? lotLabel('powder', { ...pw, lot: '' }) : '?')} <b>${fx(l.charge, 2)}gr</b> · ${esc(nPrimer(pr))}${l.cbto != null ? ` · CBTO ${fLen(l.cbto)}` : ''}${l.coal != null ? ` · COAL ${fLen(l.coal)}` : ''}</div>${q ? `<div class="sub">Uses ${fx(q * (l.charge || 0) * GR_TO_G, 1)} g powder</div>` : ''}</div>`;
+        h += `<div class="card" style="margin-bottom:8px"><div class="sub">${esc(nBullet(bu))} · ${esc(pw ? lotLabel('powder', { ...pw, lot: '' }) : '?')} <b>${fx(l.charge, 2)}gr</b> · ${esc(nPrimer(pr))}${l.cbto != null ? ` · CBTO ${fLen(l.cbto)}` : ''}${l.coal != null ? ` · COAL ${fLen(l.coal)}` : ''}</div>${q ? `<div class="sub">Uses ${fx(q * (l.charge || 0) * GR_TO_G, 1)} g propellant</div>` : ''}</div>`;
         const c = roundCost(l, o.brassId);
         if (c && c.total != null) h += `<div class="sub" style="margin-bottom:6px">Cost ≈ <b>${money(c.total)}</b> per round${q ? ` · <b>${money(c.total * q)}</b> for ${q}` : ''}${costNote(c)}</div>`;
         if (need.length) h += `<div class="alert">Stock recorded is too low for: ${need.join(', ')}. Update stock under Setup if you've bought more.</div>`;
@@ -966,10 +966,10 @@ function ladderForm() {
     intro: `<div class="alert">Creates one load per step. Start low and work up from data in your load manual — every step is checked against the manual max you enter.</div>`,
     fields: [
       { k: 'tag', label: 'Series name', req: true, full: true, ph: 'e.g. 308 S365 ladder Nov' },
-      { k: 'vary', label: 'Vary', type: 'select', noBlank: true, full: true, options: [['charge', 'Powder charge'], ['cbto', 'Seating depth (CBTO)']] },
+      { k: 'vary', label: 'Vary', type: 'select', noBlank: true, full: true, options: [['charge', 'Propellant charge'], ['cbto', 'Seating depth (CBTO)']] },
       { k: 'rifleId', label: 'Rifle', type: 'select', req: true, options: opts('rifles', nRifle), full: true },
       { k: 'bulletId', label: 'Bullet', type: 'select', req: true, options: prodOpts('bullet'), full: true },
-      { k: 'powderId', label: 'Powder', type: 'select', req: true, options: prodOpts('powder'), full: true },
+      { k: 'powderId', label: 'Propellant', type: 'select', req: true, options: prodOpts('powder'), full: true },
       { k: 'primerId', label: 'Primer', type: 'select', req: true, options: prodOpts('primer') },
       { k: 'maxCharge', label: 'Manual max (gr)', type: 'num', req: true },
       { k: 'source', label: 'Data source', full: true, req: true, ph: 'Manual & page' },
@@ -1020,7 +1020,7 @@ function ladderValues(o) {
 /* ---------- barcode scanning ---------- */
 const KINDS = {
   bullet: { col: 'bullets', qty: 'qtyBought', unit: 'bullets', tpl: ['maker', 'name', 'weight', 'diameter', 'bc'], form: (i, p) => bulletForm(i, p), namer: b => nBullet(b), label: 'Bullets' },
-  powder: { col: 'powders', qty: 'grams', unit: 'g', tpl: ['maker', 'name'], form: (i, p) => powderForm(i, p), namer: p => nPowder(p), label: 'Powder' },
+  powder: { col: 'powders', qty: 'grams', unit: 'g', tpl: ['maker', 'name'], form: (i, p) => powderForm(i, p), namer: p => nPowder(p), label: 'Propellant' },
   primer: { col: 'primers', qty: 'qtyBought', unit: 'primers', tpl: ['maker', 'name', 'size'], form: (i, p) => primerForm(i, p), namer: p => nPrimer(p), label: 'Primers' },
   brass: { col: 'brass', qty: 'count', unit: 'cases', tpl: ['headstamp', 'calibre'], form: (i, p) => brassForm(i, p), namer: b => nBrass(b), label: 'Brass' }
 };
@@ -1067,7 +1067,7 @@ function stockInForm(code, prod, extra) {
     values: { itemId: items.length ? items[items.length - 1].id : 'new', packs: 1, packQty: prod.packQty, ...(extra || {}) },
     fields: [
       { k: 'itemId', label: 'Add to', type: 'select', noBlank: true, full: true, options: [...items.map(i => [i.id, K.namer(i) + (prod.kind !== 'powder' && i.lot ? ' · lot ' + i.lot : '')]), ['new', '+ New lot / new entry']] },
-      { k: 'lot', label: 'Lot number on packet', photo: true, full: true, help: 'For powder, a different lot always becomes a new entry' },
+      { k: 'lot', label: 'Lot number on packet', photo: true, full: true, help: 'For propellant, a different lot always becomes a new entry' },
       { k: 'packs', label: 'Number of packs', type: 'num', req: true },
       { k: 'packQty', label: `Per pack (${K.unit})`, type: 'num', req: true },
       { k: 'packPrice', label: `Price per pack (${cur()})`, type: 'num', full: true, help: 'Optional — updates the price used for cost per round' },
@@ -1224,7 +1224,7 @@ Reply with ONLY a JSON object, no other text:
 "verdict":"best|good|pressure|rejected|''","notes":"anything else written for this line (pressure signs, comments)"}],
 "unreadable":"anything you could not read"}
 Rules: one entry per load line / charge step / group. If the bullet, powder, primer, date or distance is written once for the page, repeat it in every entry. Copy numbers exactly as written; use null when not written. Never invent or "correct" values. Velocities: list each shot only if individual shots are written. If the unit is not written, guess from the size of the numbers (velocities over 1300 are fps; COAL around 2-4 is inches).`;
-const KIND_LABEL = { bullet: 'Bullet', powder: 'Powder', primer: 'Primer' };
+const KIND_LABEL = { bullet: 'Bullet', powder: 'Propellant', primer: 'Primer' };
 const descOf = (kind, c) => !c ? '' : (kind === 'bullet' ? [c.maker, c.weight_gr ? c.weight_gr + 'gr' : '', c.name, c.diameter] : kind === 'powder' ? [c.maker, c.name] : [c.maker, c.name, c.size]).filter(Boolean).join(' ').trim();
 function bestMatch(kind, c) {
   const toks = low(descOf(kind, c)).split(/[\s,]+/).filter(Boolean); if (!toks.length) return '';
@@ -1379,7 +1379,7 @@ function settingsForm() {
       { type: 'section', label: 'Low stock warnings' },
       { k: 'lowBullets', label: 'Bullets below', type: 'num' },
       { k: 'lowPrimers', label: 'Primers below', type: 'num' },
-      { k: 'lowPowderG', label: 'Powder below (g)', type: 'num' }
+      { k: 'lowPowderG', label: 'Propellant below (g)', type: 'num' }
     ],
     onSave: o => { Object.assign(S.settings, o); }
   });
@@ -1408,7 +1408,7 @@ function velTestsForm(l) {
     { k: `t${i}_date`, label: 'Date', type: 'date', noDefault: true },
     { k: `t${i}_season`, label: 'Time of year', ph: 'auto from date' },
     { k: `t${i}_vel`, label: 'Speed', type: 'u', dim: 'vel' },
-    { k: `t${i}_ammoTemp`, label: 'Ammo / powder temp', type: 'u', dim: 'temp' },
+    { k: `t${i}_ammoTemp`, label: 'Ammo / propellant temp', type: 'u', dim: 'temp' },
     { k: `t${i}_airTemp`, label: 'Air temp', type: 'u', dim: 'temp' },
     { k: `t${i}_humidity`, label: 'Humidity (%)', type: 'num' });
   openForm({
@@ -1475,7 +1475,7 @@ const views = {
     const recent = [...S.sessions].sort(byDate).reverse().slice(0, 3);
     const first = !S.rifles.length;
     return `
-      ${first ? `<div class="card"><div class="ttl">Welcome</div><div class="sub" style="margin:6px 0 10px">Start by adding your rifle, then your bullets, powder, primers and brass lots. Then create load recipes, load batches and record them at the range.</div><a class="btn pri" href="#/setup" style="display:inline-block;text-decoration:none">Go to Setup</a></div>` : ''}
+      ${first ? `<div class="card"><div class="ttl">Welcome</div><div class="sub" style="margin:6px 0 10px">Start by adding your rifle, then your bullets, propellant, primers and brass lots. Then create load recipes, load batches and record them at the range.</div><a class="btn pri" href="#/setup" style="display:inline-block;text-decoration:none">Go to Setup</a></div>` : ''}
       <div class="btns"><button class="btn pri" data-act="newBatch">+ Load a batch</button><button class="btn pri" data-act="newSession">+ Range session</button></div>
       <h2>Alerts</h2>${alerts.join('') || empty('Nothing due — brass and stock are fine.')}
       <h2>Loaded ammo ready</h2>${ready.map(b => card('#/batch/' + b.id, `<div class="row"><div class="grow"><div class="ttl">${esc(nLoad(get('loads', b.loadId)))}</div><div class="sub">${esc(b.date)} · ${esc(nBrass(get('brass', b.brassId)))}</div></div><div class="ttl">${batchLeft(b)}</div></div>`)).join('') || empty('No loaded rounds.')}
@@ -1499,7 +1499,7 @@ const views = {
     return `<div class="card"><div class="row"><div class="grow ttl">${esc(nLoad(l))}</div>${statusPill(l.status)}</div>
       <div class="kv">
         <div>Rifle<b>${esc(nRifle(get('rifles', l.rifleId)))}</b></div><div>Bullet<b>${esc(nBullet(get('bullets', l.bulletId)))}</b></div>
-        <div>Powder<b>${esc(nPowder(get('powders', l.powderId)))}</b></div><div>Charge<b>${fx(l.charge, 2)} gr</b></div>
+        <div>Propellant<b>${esc(nPowder(get('powders', l.powderId)))}</b></div><div>Charge<b>${fx(l.charge, 2)} gr</b></div>
         <div>Manual max<b>${l.maxCharge != null ? fx(l.maxCharge, 2) + ' gr' : '–'}</b></div><div>Primer<b>${esc(nPrimer(get('primers', l.primerId)))}</b></div>
         <div>COAL<b>${fLen(l.coal)}</b></div><div>CBTO<b>${fLen(l.cbto)}</b></div><div>Jump<b>${fLen(l.jump)}</b></div>
         <div>Neck tension<b>${esc(l.neckTension || '–')}</b></div><div>Brass<b>${esc(l.brassId ? nBrass(get('brass', l.brassId)) : '–')}</b></div><div>Source<b>${esc(l.source || '–')}</b></div>
@@ -1525,7 +1525,7 @@ const views = {
     const velPts = rows.filter(r => r.s.n && r.x != null).map(r => ({ x: r.x, y: r.s.avg, e: r.s.sd }));
     const grpPts = rows.filter(r => r.s.avgMoa && r.x != null).map(r => ({ x: r.x, y: r.s.avgMoa }));
     const xt = vary === 'cbto' ? `CBTO (${unitLbl()})` : 'Charge (gr)';
-    return `<div class="card"><div class="ttl">${esc(tag)}</div><div class="sub">${list.length} loads · varying ${vary === 'cbto' ? 'seating depth' : 'powder charge'}</div></div>
+    return `<div class="card"><div class="ttl">${esc(tag)}</div><div class="sub">${list.length} loads · varying ${vary === 'cbto' ? 'seating depth' : 'propellant charge'}</div></div>
       <h2>Velocity</h2>${velPts.length ? chart(velPts, xt, 'Avg velocity', xl, true) : empty('Shoot the series to see velocity.')}
       <h2>Group size</h2>${grpPts.length ? chart(grpPts, xt, 'Avg group (MOA)', xl) : empty('Record group sizes to see this chart.')}
       <div class="tblwrap"><table><tr><th>#</th><th>${vary === 'cbto' ? 'CBTO' : 'Charge'}</th><th>Shots</th><th>Avg</th><th>ES</th><th>SD</th><th>MOA</th><th></th></tr>
@@ -1564,7 +1564,7 @@ const views = {
       <div class="kv"><div>Loaded<b>${b.qty}</b></div><div>Fired<b>${batchFired(b.id)}</b></div><div>Left<b>${batchLeft(b)}</b></div>
       <div>Brass lot<b>${esc(nBrass(get('brass', b.brassId)))}</b></div><div>Sizing<b>${esc((SIZING.find(s => s[0] === b.sizing) || [, '–'])[1])}</b></div>
       <div>Annealed<b>${b.annealed ? 'Yes' : 'No'}</b></div><div>Trimmed<b>${b.trimmed ? 'Yes' : 'No'}</b></div><div>Case length<b>${fLen(b.measuredLen)}</b></div><div>Bump<b>${esc(b.bump || '–')}</b></div>
-      ${['bullet', 'powder', 'primer'].map(k => `<div>${k[0].toUpperCase() + k.slice(1)} lot<b>${esc((x => x ? (x.lot || 'no lot no.') : '–')(lotOf(k, b, l)))}</b></div>`).join('')}</div>
+      ${['bullet', 'powder', 'primer'].map(k => `<div>${KIND_LABEL[k]} lot<b>${esc((x => x ? (x.lot || 'no lot no.') : '–')(lotOf(k, b, l)))}</b></div>`).join('')}</div>
       ${b.notes ? `<div class="note">${esc(b.notes)}</div>` : ''}</div>
       <div class="btns"><a class="btn" href="#/load/${b.loadId}" style="text-decoration:none;text-align:center">View load</a><button class="btn" data-act="editBatch" data-id="${b.id}">Edit</button></div>
       <h2>Cost</h2>${(c => costBreakdown(c, c && c.total != null ? `<div>Whole batch<b>${money(c.total * (+b.qty || 0))}</b></div><div>Fired so far<b>${money(c.total * batchFired(b.id))}</b></div>` : ''))(batchCost(b))}
@@ -1609,7 +1609,7 @@ const views = {
     const it = (href, t, n) => card(href, `<div class="row"><div class="grow ttl">${t}</div><span class="sub">${n} ›</span></div>`);
     return `<div class="btns"><button class="btn pri" data-act="scan">▦ Scan barcode</button><button class="btn pri" data-act="photo">📷 Photo of packet</button></div>
       <h2>Equipment &amp; components</h2>
-      ${it('#/rifles', 'Rifles', S.rifles.length)}${it('#/bullets', 'Bullets', S.bullets.length)}${it('#/powders', 'Powders', S.powders.length)}${it('#/primers', 'Primers', S.primers.length)}${it('#/brass', 'Brass lots', S.brass.length)}
+      ${it('#/rifles', 'Rifles', S.rifles.length)}${it('#/bullets', 'Bullets', S.bullets.length)}${it('#/powders', 'Propellants', S.powders.length)}${it('#/primers', 'Primers', S.primers.length)}${it('#/brass', 'Brass lots', S.brass.length)}
       <h2>App</h2>
       ${sbReady() ? `<div class="btns"><button class="btn pri" data-act="sync">⟳ Sync between devices</button></div>` : ''}
       <div class="btns"><button class="btn" data-act="settings">Settings, units &amp; brass rules</button><button class="btn" data-act="ai">Photo reading (AI key)</button><button class="btn" data-act="notebook">📖 Import notebook pages</button></div>
@@ -1669,7 +1669,7 @@ function download(name, text, type) {
 }
 function csvExport() {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['Date', 'Rifle', 'Location', 'Distance m', 'Temp C', 'Load', 'Bullet', 'Powder', 'Charge gr', 'CBTO mm', 'Brass lot', 'Batch date', 'Shots', 'Avg vel', 'ES', 'SD', 'Vel unit', 'Group mm', 'MOA', 'Velocities', 'Notes']];
+  const rows = [['Date', 'Rifle', 'Location', 'Distance m', 'Temp C', 'Load', 'Bullet', 'Propellant', 'Charge gr', 'CBTO mm', 'Brass lot', 'Batch date', 'Shots', 'Avg vel', 'ES', 'SD', 'Vel unit', 'Group mm', 'MOA', 'Velocities', 'Notes']];
   allStrings().sort((a, b) => byDate(a.session, b.session)).forEach(st => {
     const s = st.session, b = get('batches', st.batchId) || {}, l = get('loads', b.loadId) || {}, v = stats(stringVels(st));
     rows.push([s.date, nRifle(get('rifles', s.rifleId)), s.location, s.distance, s.tempC, nLoad(l), nBullet(get('bullets', l.bulletId)), nPowder(get('powders', l.powderId)), l.charge, l.cbto, nBrass(get('brass', b.brassId)), b.date, st.shots, v.avg && v.avg.toFixed(1), v.es, v.sd && v.sd.toFixed(2), uLbl("vel"), st.groupMm, moa(st.groupMm, s.distance)?.toFixed(3), st.vels, st.notes]);
@@ -1686,7 +1686,7 @@ async function importFile(file) {
 }
 
 /* ---------- routing & events ---------- */
-const TITLES = { sheet: 'Loading log sheet', home: 'Reload Log', loads: 'Load recipes', load: 'Load', series: 'Test series', batches: 'Batches', batch: 'Batch', range: 'Range sessions', session: 'Range session', brass: 'Brass lots', brasslot: 'Brass lot', setup: 'Setup', rifles: 'Rifles', bullets: 'Bullets', powders: 'Powders', primers: 'Primers' };
+const TITLES = { sheet: 'Loading log sheet', home: 'Reload Log', loads: 'Load recipes', load: 'Load', series: 'Test series', batches: 'Batches', batch: 'Batch', range: 'Range sessions', session: 'Range session', brass: 'Brass lots', brasslot: 'Brass lot', setup: 'Setup', rifles: 'Rifles', bullets: 'Bullets', powders: 'Propellants', primers: 'Primers' };
 const TAB_OF = { sheet: 'batches', load: 'loads', series: 'loads', batch: 'batches', session: 'range', brasslot: 'brass', rifles: 'setup', bullets: 'setup', powders: 'setup', primers: 'setup' };
 const query = {};
 function route() {
@@ -1740,7 +1740,7 @@ const ACTIONS = {
   },
   sheetCsv: () => {
     const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const rows = [['Date', 'Batch', 'Rifle', 'Load', 'Bullet', 'Powder', 'Charge gr', 'Primer', 'Brass lot', 'Qty loaded', 'Fired', 'Left', 'Sizing', 'Annealed', 'Notes']];
+    const rows = [['Date', 'Batch', 'Rifle', 'Load', 'Bullet', 'Propellant', 'Charge gr', 'Primer', 'Brass lot', 'Qty loaded', 'Fired', 'Left', 'Sizing', 'Annealed', 'Notes']];
     [...S.batches].sort(byDate).forEach(b => { const l = get('loads', b.loadId) || {}; rows.push([b.date, b.no, (get('rifles', l.rifleId) || {}).name, nLoad(l), nBullet(get('bullets', l.bulletId)), nPowder(get('powders', l.powderId)), l.charge, nPrimer(get('primers', l.primerId)), brassTitle(get('brass', b.brassId)), b.qty, batchFired(b.id), batchLeft(b), b.sizing, b.annealed ? 'yes' : '', b.notes]); });
     download(`reload-log-loading-${today()}.csv`, rows.map(r => r.map(q).join(',')).join('\n'), 'text/csv');
   }
