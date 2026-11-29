@@ -1,7 +1,7 @@
 'use strict';
 /* Reload Log — reloading + range data, all stored on this device (IndexedDB). */
 
-const APP_VERSION = '1.15.0';
+const APP_VERSION = '1.16.0';
 const GR_TO_G = 0.06479891;
 const MOA_MM_PER_100M = 29.0888;
 const COLS = ['rifles', 'bullets', 'powders', 'primers', 'brass', 'loads', 'batches', 'sessions'];
@@ -32,13 +32,15 @@ function calKey(c) {
 const by = (...fns) => (a, b) => { for (const f of fns) { const r = f(a, b); if (r) return r; } return 0; };
 const num0 = v => (v == null || v === '' || isNaN(+v)) ? Infinity : +v;
 const PRIMER_ORDER = ['Small Pistol', 'Small Rifle', 'Small Rifle Magnum', 'Large Pistol', 'Large Rifle', 'Large Rifle Magnum', 'Other'];
+/* Names sort naturally: words A→Z, numbers small→large (e.g. 55gr before 140gr, Lot 2 before Lot 10). Loads: newest first. */
+const newestFirst = (a, b) => (b.created || 0) - (a.created || 0);
 const SORTS = {
-  rifles: by((a, b) => calKey(a.calibre) - calKey(b.calibre), (a, b) => nat(a.calibre, b.calibre), (a, b) => nat(a.name, b.name)),
-  bullets: by((a, b) => calKey(a.diameter) - calKey(b.diameter), (a, b) => num0(a.weight) - num0(b.weight), (a, b) => nat(a.maker, b.maker), (a, b) => nat(a.name, b.name), (a, b) => nat(a.lot, b.lot)),
+  rifles: by((a, b) => nat(a.name, b.name), (a, b) => nat(a.calibre, b.calibre)),
+  bullets: by((a, b) => nat(nBullet(a), nBullet(b)), (a, b) => calKey(a.diameter) - calKey(b.diameter), (a, b) => nat(a.lot, b.lot)),
   powders: by((a, b) => nat(a.maker, b.maker), (a, b) => nat(a.name, b.name), (a, b) => nat(a.lot, b.lot)),
-  primers: by((a, b) => (PRIMER_ORDER.indexOf(a.size) + 1 || 99) - (PRIMER_ORDER.indexOf(b.size) + 1 || 99), (a, b) => nat(a.maker, b.maker), (a, b) => nat(a.name, b.name), (a, b) => nat(a.lot, b.lot)),
-  brass: by((a, b) => calKey(a.calibre) - calKey(b.calibre), (a, b) => num0(a.userLot) - num0(b.userLot), (a, b) => nat(a.name, b.name)),
-  loads: by((a, b) => nat(nLoad(a), nLoad(b)), (a, b) => num0(a.charge) - num0(b.charge)),
+  primers: by((a, b) => nat(nPrimer(a), nPrimer(b)), (a, b) => nat(a.size, b.size), (a, b) => nat(a.lot, b.lot)),
+  brass: by((a, b) => nat(brassTitle(a), brassTitle(b))),
+  loads: newestFirst,
   batches: byDate, sessions: byDate
 };
 function sortAll() { Object.entries(SORTS).forEach(([c, f]) => { if (Array.isArray(S[c])) S[c].sort(f); }); }
