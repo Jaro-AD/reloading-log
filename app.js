@@ -1,7 +1,7 @@
 'use strict';
 /* Reload Log — reloading + range data, all stored on this device (IndexedDB). */
 
-const APP_VERSION = '1.22.0';
+const APP_VERSION = '1.23.0';
 const GR_TO_G = 0.06479891;
 const MOA_MM_PER_100M = 29.0888;
 const COLS = ['rifles', 'bullets', 'powders', 'primers', 'brass', 'loads', 'batches', 'sessions'];
@@ -648,6 +648,7 @@ const scanFields = unitHelp => [
   { k: 'packQty', label: 'Pack size', type: 'num', help: unitHelp }
 ];
 function learn(kind, o) {
+  { const m = kind === 'brass' ? o.headstamp : o.maker; if (m) findMakerLink(m); }
   if (!o.barcode) return;
   const K = KINDS[kind];
   const values = {}; K.tpl.forEach(k => { if (o[k] != null && o[k] !== '') values[k] = o[k]; });
@@ -1362,6 +1363,75 @@ function pickPhoto(kindHint) {
   inp.onchange = () => { const f = inp.files[0]; inp.value = ''; if (f) readPacketPhoto(f, kindHint); };
   inp.click();
 }
+/* ---------- load-data links per maker ----------
+   Known makers link straight to their official reloading-data page. Any other maker gets a link automatically:
+   found by the AI (when a key is set up) or, failing that, a web search for "<maker> reloading load data". */
+const MAKER_DIR = [
+  { keys: ['somchem'], name: 'Somchem Reload', url: 'https://somchemreload.com/search' },
+  { keys: ['hodgdon', 'imr'], name: 'Hodgdon Reloading Data Center (Hodgdon, IMR, Winchester powder)', url: 'https://hodgdonreloading.com/' },
+  { keys: ['hornady'], name: 'Hornady load data', url: 'https://www.hornady.com/support/load-data' },
+  { keys: ['sierra'], name: 'Sierra Bullets load data', url: 'https://sierrabullets.com/load-data/' },
+  { keys: ['vihtavuori', 'vv'], name: 'Vihtavuori reloading data', url: 'https://www.vihtavuori.com/reloading-data/' },
+  { keys: ['peregrine'], name: 'Peregrine Bullets (reloading data on each bullet page)', url: 'https://peregrinebullets.com/' },
+  { keys: ['reload swiss', 'reloadswiss'], name: 'Reload Swiss loading data', url: 'https://www.reload-swiss.com/en/loading-data' }
+];
+const makerKey = m => low(m).replace(/\s+/g, ' ');
+const searchLink = m => 'https://www.google.com/search?q=' + encodeURIComponent(`${m} reloading load data`);
+function dirFor(maker) { const k = makerKey(maker); return MAKER_DIR.find(d => d.keys.some(x => k === x || k.startsWith(x + ' ') || k.split(' ').includes(x))); }
+function makerLink(maker) {
+  const k = makerKey(maker), saved = (S.settings.makerLinks || {})[k];
+  if (saved && saved.src === 'user') return saved;
+  const d = dirFor(maker); if (d) return { url: d.url, src: 'official', name: d.name };
+  return saved || { url: searchLink(maker), src: 'search' };
+}
+const _linkBusy = new Set();
+async function findMakerLink(maker, force) {
+  const k = makerKey(maker); if (!k || dirFor(maker) || _linkBusy.has(k)) return;
+  const links = S.settings.makerLinks = S.settings.makerLinks || {};
+  if (!force && links[k] && links[k].src !== 'search') return;
+  if (!links[k]) links[k] = { url: searchLink(maker), src: 'search' };
+  if (!force && links[k].tried === today()) return;
+  const key = await kvGet('apikey'); if (!key || !navigator.onLine) return;
+  links[k].tried = today();
+  _linkBusy.add(k);
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify({ model: S.settings.aiModel || 'claude-haiku-5-5', max_tokens: 800, tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }],
+        messages: [{ role: 'user', content: `Find the official website page where the reloading component maker "${maker}" publishes reloading / load data (or, if they publish none, their official homepage). Reply with ONLY JSON: {"url":"https://...","name":"short page title"}` }] })
+    });
+    const j = await r.json(); if (!r.ok) throw new Error((j.error && j.error.message) || r.status);
+    const txt = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+    const mt = txt.match(/\{[\s\S]*\}/); const d = mt ? JSON.parse(mt[0]) : null;
+    if (d && /^https:\/\//.test(d.url || '') && !(links[k] && links[k].src === 'user')) { links[k] = { url: d.url, name: d.name || '', src: 'ai', found: today() }; await save(); if (route().name === 'data') render(); }
+  } catch (e) { /* keep the web-search link */ } finally { _linkBusy.delete(k); }
+}
+function makersInStock() {
+  const out = { powder: new Map(), bullet: new Map(), primer: new Map(), brass: new Map() };
+  const add = (kind, maker, what) => { const m = String(maker || '').trim(); if (!m) return; const k = makerKey(m); const e = out[kind].get(k) || { maker: m, items: new Set() }; e.items.add(what); out[kind].set(k, e); };
+  S.powders.forEach(p => add('powder', p.maker, p.name || ''));
+  S.bullets.forEach(b => add('bullet', b.maker, [b.weight ? b.weight + 'gr' : '', b.name].filter(Boolean).join(' ')));
+  S.primers.forEach(p => add('primer', p.maker, p.name || ''));
+  S.brass.forEach(b => add('brass', b.headstamp, b.calibre || ''));
+  return out;
+}
+function linkForm(maker) {
+  const cur = makerLink(maker);
+  openForm({
+    title: 'Load-data link — ' + maker, values: { url: cur.src === 'search' ? '' : cur.url },
+    intro: `<div class="card sub">Paste the web address you want this maker's button to open. Leave empty to go back to the automatic link.</div>`,
+    fields: [{ k: 'url', label: 'Web address', full: true, ph: 'https://…' }],
+    onSave: o => {
+      const links = S.settings.makerLinks = S.settings.makerLinks || {}, k = makerKey(maker);
+      if (!o.url) { delete links[k]; findMakerLink(maker); return; }
+      const u = /^https?:\/\//i.test(o.url) ? o.url : 'https://' + o.url;
+      links[k] = { url: u, src: 'user' };
+    }
+  });
+}
+const srcLabel = s => ({ official: pill('ok', 'Official'), ai: pill('acc', 'Found automatically'), search: pill('', 'Web search'), user: pill('ok', 'Your link') })[s] || '';
+
 function settingsForm() {
   openForm({
     title: 'Settings', values: S.settings,
@@ -1606,6 +1676,18 @@ const views = {
       <div class="btns"><button class="btn pri" data-act="newBatch" data-brass="${br.id}">+ Load a batch</button><button class="btn" data-act="editBrass" data-id="${br.id}">Edit lot</button></div>
       <h2>Life history</h2>${st.hist.length ? `<div class="tblwrap"><table><tr><th>Date</th><th>Load</th><th>Qty</th><th>Sizing</th><th>Anneal</th><th>Trim</th><th>Length</th></tr>${[...st.hist].reverse().map(b => `<tr data-go="#/batch/${b.id}"><td>${esc(b.date)}</td><td>${esc(nLoad(get('loads', b.loadId)))}</td><td>${b.qty}</td><td>${esc(b.sizing === 'fl' ? 'FL' : b.sizing === 'bump' ? 'FL+bump' : b.sizing === 'neck' ? 'Neck' : '–')}</td><td>${b.annealed ? '✓' : ''}</td><td>${b.trimmed ? '✓' : ''}</td><td>${b.measuredLen != null ? fLen(b.measuredLen) : ''}</td></tr>`).join('')}</table></div>` : empty('Not loaded yet.')}`;
   },
+  data() {
+    const m = makersInStock();
+    const sec = (kind, title) => {
+      const list = [...m[kind].values()].sort((a, b) => nat(a.maker, b.maker));
+      if (!list.length) return '';
+      list.forEach(e => { const l = makerLink(e.maker); if (l.src === 'search') findMakerLink(e.maker); });
+      return `<h2>${title}</h2>${list.map(e => { const l = makerLink(e.maker); return `<div class="card"><div class="row"><div class="grow"><div class="ttl">${esc(e.maker)}</div><div class="sub">${esc([...e.items].filter(Boolean).sort(nat).join(' · '))}</div>${l.name ? `<div class="sub" style="color:var(--acc)">${esc(l.name)}</div>` : ''}</div>${srcLabel(l.src)}</div>
+        <div class="btns" style="margin:8px 0 0"><a class="btn pri" href="${esc(l.url)}" target="_blank" rel="noopener" style="text-decoration:none;text-align:center">Open load data ↗</a><button class="btn sm" data-act="editLink" data-maker="${esc(e.maker)}" style="flex:0 1 auto">✎ Link</button>${l.src === 'ai' || l.src === 'search' ? `<button class="btn sm" data-act="findLink" data-maker="${esc(e.maker)}" style="flex:0 1 auto">⟳ Find</button>` : ''}</div></div>`; }).join('')}`;
+    };
+    const body = sec('powder', 'Propellants') + sec('bullet', 'Bullets') + sec('primer', 'Primers') + sec('brass', 'Brass');
+    return `<div class="card sub">Load data from the makers of everything in your stock. New makers get a link automatically${'' }. Always work up from published data and start low.</div>${body || empty('Add bullets, propellants, primers or brass under Stock to see their load-data links here.')}`;
+  },
   stock() {
     const it = (href, t, n) => card(href, `<div class="row"><div class="grow ttl">${t}</div><span class="sub">${n} ›</span></div>`);
     return `<div class="btns"><button class="btn pri" data-act="scan">▦ Scan barcode</button><button class="btn pri" data-act="photo">📷 Photo of packet</button></div>
@@ -1692,7 +1774,7 @@ async function importFile(file) {
 }
 
 /* ---------- routing & events ---------- */
-const TITLES = { sheet: 'Loading log sheet', home: 'Reload Log', loads: 'Load recipes', load: 'Load', series: 'Test series', batches: 'Batches', batch: 'Batch', range: 'Range sessions', session: 'Range session', brass: 'Brass lots', brasslot: 'Brass lot', setup: 'Setup', stock: 'Stock', rifles: 'Rifles', bullets: 'Bullets', powders: 'Propellants', primers: 'Primers' };
+const TITLES = { data: 'Load data', sheet: 'Loading log sheet', home: 'Reload Log', loads: 'Load recipes', load: 'Load', series: 'Test series', batches: 'Batches', batch: 'Batch', range: 'Range sessions', session: 'Range session', brass: 'Brass lots', brasslot: 'Brass lot', setup: 'Setup', stock: 'Stock', rifles: 'Rifles', bullets: 'Bullets', powders: 'Propellants', primers: 'Primers' };
 const TAB_OF = { sheet: 'batches', load: 'loads', series: 'loads', batch: 'batches', session: 'range', brass: 'stock', brasslot: 'stock', rifles: 'setup', bullets: 'stock', powders: 'stock', primers: 'stock' };
 const query = {};
 function route() {
@@ -1737,6 +1819,8 @@ const ACTIONS = {
   export: () => download(`reload-log-backup-${today()}.json`, JSON.stringify({ ...S, exported: new Date().toISOString(), app: APP_VERSION }, null, 1), 'application/json'),
   import: () => $('#importfile').click(),
   csv: () => csvExport(),
+  editLink: d => linkForm(d.maker),
+  findLink: async d => { if (!(await kvGet('apikey'))) { alert('Automatic finding needs the AI key (Setup → Photo reading). The web-search link works meanwhile.'); return; } findMakerLink(d.maker, true); alert('Looking up ' + d.maker + '… the link updates in a few seconds.'); },
   sync: () => syncForm(),
   sbSignOut: async () => { await setSbSession(null); closeModal(); render(); },
   combine: async d => {
