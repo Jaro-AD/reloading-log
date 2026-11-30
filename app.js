@@ -1,7 +1,7 @@
 'use strict';
 /* Reload Log — reloading + range data, all stored on this device (IndexedDB). */
 
-const APP_VERSION = '1.25.0';
+const APP_VERSION = '1.26.0';
 const GR_TO_G = 0.06479891;
 const MOA_MM_PER_100M = 29.0888;
 const COLS = ['rifles', 'bullets', 'powders', 'primers', 'brass', 'loads', 'batches', 'sessions'];
@@ -158,6 +158,7 @@ function mergeState(L, R) {
   const cutoff = Date.now() - 180 * 864e5; // forget tombstones after 6 months
   out._del = Object.fromEntries(Object.entries(del).filter(([, t]) => t > cutoff));
   out.sessions.forEach(s => { if (!Array.isArray(s.strings)) s.strings = []; });
+  const fb = new Map(); [...(R.feedback || []), ...(L.feedback || [])].forEach(f => fb.set(f.id, f)); out.feedback = [...fb.values()];
   return out;
 }
 async function sbFetch(path, opts = {}, sess) {
@@ -1436,6 +1437,52 @@ function linkForm(maker) {
 }
 const srcLabel = s => ({ official: pill('ok', 'Official'), ai: pill('acc', 'Found automatically'), search: pill('', 'Web search'), user: pill('ok', 'Your link') })[s] || '';
 
+/* ---------- beta: welcome + terms, feedback, sharing ---------- */
+const APP_URL = 'https://jaro-ad.github.io/reloading-log/';
+const TERMS_VERSION = 1;
+const TERMS_HTML = `
+  <p><b>Reload Log is in free beta.</b> Thank you for testing it. Features may change, and a paid subscription will be introduced later — you'll be told before anything changes.</p>
+  <p><b>Safety.</b> Reload Log records <i>your own</i> reloading and range data. It does not supply load data. Always use the component makers' published load data, start low, work up carefully and watch for pressure signs. You are responsible for every load you assemble and fire; the developer accepts no liability for loss, injury or damage arising from use of the app or its information.</p>
+  <p><b>Your data.</b> Your data is stored on your device. If you switch on sync, it is also kept in a cloud database (Supabase, Europe) under your own login, where only your account can read it. It is not sold or shared. You can export it at any time, and ask for your sync account to be deleted.</p>
+  <p><b>AI features</b> (photo reading, finding load-data links) send the photo or maker name to Anthropic using an API key you enter yourself.</p>`;
+let _termsPending = false;
+async function termsAgreed() { try { if (+localStorage.getItem('rl-terms-v') >= TERMS_VERSION) return true; } catch (_) {} return +(await kvGet('terms')) >= TERMS_VERSION; }
+async function termsGate() {
+  if (await termsAgreed()) { _termsPending = false; return; }
+  _termsPending = true;
+  openForm({
+    title: 'Welcome to Reload Log', saveLabel: 'I agree — start',
+    intro: `<div class="card" style="font-size:14px;line-height:1.5">${TERMS_HTML}</div>`,
+    fields: [{ k: 'agree', label: 'I have read and agree to the above', type: 'check' }],
+    onSave: async o => { if (!o.agree) return 'Please tick the box to continue.'; await kvSet('terms', TERMS_VERSION); try { localStorage.setItem('rl-terms-v', String(TERMS_VERSION)); } catch (_) {} _termsPending = false; }
+  });
+  const x = $('#modal [data-close]'); if (x) x.remove(); // must agree before using the app
+}
+function termsView() { openForm({ title: 'Terms & privacy', saveLabel: 'Close', intro: `<div class="card" style="font-size:14px;line-height:1.5">${TERMS_HTML}</div>`, fields: [], onSave: () => {} }); }
+async function shareApp() {
+  const data = { title: 'Reload Log', text: 'Reload Log — reloading, brass and range data app (free beta). Open on your phone and Add to Home Screen:', url: APP_URL };
+  try { if (navigator.share) { await navigator.share(data); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(APP_URL); alert('Link copied: ' + APP_URL); } catch (_) { prompt('Copy this link:', APP_URL); }
+}
+function feedbackForm() {
+  openForm({
+    title: 'Send feedback', saveLabel: 'Send',
+    intro: `<div class="card sub">Tell us what works, what doesn't and what you'd like added. ${sbReady() ? 'If you are signed in to sync, your feedback is delivered with your account; otherwise it opens in your email.' : ''}</div>`,
+    fields: [
+      { k: 'kind', label: 'Type', type: 'select', noBlank: true, options: [['idea', 'Idea / wish'], ['bug', 'Something is wrong'], ['praise', 'Something I like']] },
+      { k: 'text', label: 'Your feedback', type: 'textarea', req: true, full: true },
+      { k: 'where', label: 'Which screen? (optional)', full: true }
+    ],
+    onSave: async o => {
+      const item = { id: uid(), created: Date.now(), date: today(), ...o, version: APP_VERSION, device: navigator.userAgent.slice(0, 120) };
+      (S.feedback = Array.isArray(S.feedback) ? S.feedback : []).push(item);
+      const sess = sbReady() ? await sbSession() : null;
+      if (!sess && CFG.feedbackEmail) location.href = `mailto:${CFG.feedbackEmail}?subject=${encodeURIComponent('Reload Log feedback (' + o.kind + ')')}&body=${encodeURIComponent(o.text + '\n\nScreen: ' + (o.where || '-') + '\nVersion: ' + APP_VERSION)}`;
+      else alert(sess ? 'Thank you — feedback sent.' : 'Thank you — feedback saved.');
+    }
+  });
+}
+
 function settingsForm() {
   openForm({
     title: 'Settings', values: S.settings,
@@ -1704,6 +1751,8 @@ const views = {
     const it = (href, t, n) => card(href, `<div class="row"><div class="grow ttl">${t}</div><span class="sub">${n} ›</span></div>`);
     return `<h2>Equipment</h2>
       ${it('#/rifles', 'Rifles', S.rifles.length)}
+      <h2>Beta</h2>
+      <div class="btns"><button class="btn pri" data-act="shareApp">↗ Share the app</button><button class="btn" data-act="feedback">✉ Send feedback</button><button class="btn" data-act="terms">Terms &amp; privacy</button></div>
       <h2>App</h2>
       ${sbReady() ? `<div class="btns"><button class="btn pri" data-act="sync">⟳ Sync between devices</button></div>` : ''}
       <div class="btns"><button class="btn" data-act="settings">Settings, units &amp; brass rules</button><button class="btn" data-act="ai">Photo reading (AI key)</button><button class="btn" data-act="notebook">📖 Import notebook pages</button></div>
@@ -1711,7 +1760,7 @@ const views = {
       <div class="card sub">${sbReady() ? 'With sync switched on, your data is also kept in the cloud. A backup file is still a good extra copy.' : 'Your data is stored only on this device. Export a backup regularly (save it to OneDrive/Google Drive) — and use it to move data to another phone or PC.'}</div>
       <div class="btns"><button class="btn pri" data-act="export">Export backup</button><button class="btn" data-act="import">Import backup</button><button class="btn" data-act="csv">Export range data (CSV)</button></div>
       <input type="file" id="importfile" accept="application/json,.json" hidden>
-      <div class="disclaimer">Reload Log v${APP_VERSION}. This app records your own data — it does not supply load data. Always use published load manuals, start low, and work up watching for pressure signs.</div>`;
+      <div class="disclaimer">Reload Log v${APP_VERSION} (beta). This app records your own data — it does not supply load data. Always use published load manuals, start low, and work up watching for pressure signs.</div>`;
   },
   rifles() {
     return `<div class="btns"><button class="btn pri" data-act="newRifle">+ New rifle</button></div>${S.rifles.map(r => `<div class="card" data-act="editRifle" data-id="${r.id}" style="cursor:pointer"><div class="ttl">${esc(r.name)}</div><div class="sub">${esc([r.calibre, r.twist && 'twist ' + r.twist, r.barrelLen != null ? fU('barrel', r.barrelLen) + ' barrel' : r.barrel, r.optic].filter(Boolean).join(' · '))}</div><div class="kv"><div>Round count<b>${rifleRounds(r)}</b></div><div>Loads<b>${S.loads.filter(l => l.rifleId === r.id).length}</b></div></div></div>`).join('') || empty('No rifles yet.')}`;
@@ -1825,6 +1874,7 @@ const ACTIONS = {
   export: () => download(`reload-log-backup-${today()}.json`, JSON.stringify({ ...S, exported: new Date().toISOString(), app: APP_VERSION }, null, 1), 'application/json'),
   import: () => $('#importfile').click(),
   csv: () => csvExport(),
+  shareApp: () => shareApp(), feedback: () => feedbackForm(), terms: () => termsView(),
   editLink: d => linkForm(d.maker),
   findLink: async d => { if (!(await kvGet('apikey'))) { alert('Automatic finding needs the AI key (Setup → Photo reading). The web-search link works meanwhile.'); return; } findMakerLink(d.maker, true); alert('Looking up ' + d.maker + '… the link updates in a few seconds.'); },
   sync: () => syncForm(),
@@ -1842,7 +1892,7 @@ const ACTIONS = {
   }
 };
 document.addEventListener('click', e => {
-  if (e.target.closest('[data-close]') || e.target.id === 'modal') return closeModal();
+  if (e.target.closest('[data-close]') || e.target.id === 'modal') { closeModal(); if (_termsPending) termsGate(); return; }
   const go = e.target.closest('[data-go]'); if (go) { location.hash = go.dataset.go; return; }
   const a = e.target.closest('[data-act]'); if (a && ACTIONS[a.dataset.act]) { e.preventDefault(); ACTIONS[a.dataset.act](a.dataset); }
 });
@@ -1851,14 +1901,14 @@ document.addEventListener('change', e => {
   if (e.target.dataset.filter) { query[e.target.dataset.filter] = e.target.value; render(); }
 });
 document.addEventListener('input', e => { const k = e.target.dataset && e.target.dataset.csearch; if (k) { compFilter(k).q = e.target.value; applyCompFilter(k); } });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeModal(); if (_termsPending) termsGate(); } });
 document.addEventListener('toggle', e => {
   const d = e.target; if (!d || !d.dataset) return;
   if (d.dataset.pg) (query.openPg = query.openPg || {})[d.dataset.pg] = d.open;
   if (d.dataset.alerts) { query.alertsOpen = d.open; const s = d.querySelector('.ahint'), arrow = d.querySelector('.aarrow'); if (arrow) arrow.textContent = d.open ? '▲' : '▼'; if (s) s.textContent = d.open ? 'Tap to hide' : 'Tap to show brass work due and low stock'; }
 }, true);
 $('#back').onclick = () => history.length > 1 ? history.back() : (location.hash = '#/home');
-window.addEventListener('hashchange', () => { closeModal(); render(); });
+window.addEventListener('hashchange', () => { closeModal(); render(); if (_termsPending) termsGate(); });
 
 (async () => {
   await load();
@@ -1869,6 +1919,7 @@ window.addEventListener('hashchange', () => { closeModal(); render(); });
   snapInit();
   await handleAuthRedirect();
   render();
+  termsGate();
   syncNow(false);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(false); });
   window.addEventListener('online', () => syncNow(false));
