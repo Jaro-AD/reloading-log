@@ -1,7 +1,7 @@
 'use strict';
 /* Reload Log — reloading + range data, all stored on this device (IndexedDB). */
 
-const APP_VERSION = '1.20.0';
+const APP_VERSION = '1.21.0';
 const GR_TO_G = 0.06479891;
 const MOA_MM_PER_100M = 29.0888;
 const COLS = ['rifles', 'bullets', 'powders', 'primers', 'brass', 'loads', 'batches', 'sessions'];
@@ -869,7 +869,7 @@ function batchForm(b, preset) {
         h += `<div class="card" style="margin-bottom:8px"><div class="sub">${esc(nBullet(bu))} · ${esc(pw ? lotLabel('powder', { ...pw, lot: '' }) : '?')} <b>${fx(l.charge, 2)}gr</b> · ${esc(nPrimer(pr))}${l.cbto != null ? ` · CBTO ${fLen(l.cbto)}` : ''}${l.coal != null ? ` · COAL ${fLen(l.coal)}` : ''}</div>${q ? `<div class="sub">Uses ${fx(q * (l.charge || 0) * GR_TO_G, 1)} g propellant</div>` : ''}</div>`;
         const c = roundCost(l, o.brassId);
         if (c && c.total != null) h += `<div class="sub" style="margin-bottom:6px">Cost ≈ <b>${money(c.total)}</b> per round${q ? ` · <b>${money(c.total * q)}</b> for ${q}` : ''}${costNote(c)}</div>`;
-        if (need.length) h += `<div class="alert">Stock recorded is too low for: ${need.join(', ')}. Update stock under Setup if you've bought more.</div>`;
+        if (need.length) h += `<div class="alert">Stock recorded is too low for: ${need.join(', ')}. Update it under Stock if you've bought more.</div>`;
       }
       h += brassHint(o.brassId);
       const br = get('brass', o.brassId);
@@ -1475,7 +1475,7 @@ const views = {
     const recent = [...S.sessions].sort(byDate).reverse().slice(0, 3);
     const first = !S.rifles.length;
     return `
-      ${first ? `<div class="card"><div class="ttl">Welcome</div><div class="sub" style="margin:6px 0 10px">Start by adding your rifle, then your bullets, propellant, primers and brass lots. Then create load recipes, load batches and record them at the range.</div><a class="btn pri" href="#/setup" style="display:inline-block;text-decoration:none">Go to Setup</a></div>` : ''}
+      ${first ? `<div class="card"><div class="ttl">Welcome</div><div class="sub" style="margin:6px 0 10px">Start by adding your rifle under Setup, then your bullets, propellant, primers and brass lots under Stock. Then create load recipes, load batches and record them at the range.</div><a class="btn pri" href="#/setup" style="display:inline-block;text-decoration:none">Go to Setup</a></div>` : ''}
       <div class="btns"><button class="btn pri" data-act="newBatch">+ Load a batch</button><button class="btn pri" data-act="newSession">+ Range session</button></div>
       <h2>Alerts</h2>${alerts.join('') || empty('Nothing due — brass and stock are fine.')}
       <h2>Loaded ammo ready</h2>${ready.map(b => card('#/batch/' + b.id, `<div class="row"><div class="grow"><div class="ttl">${esc(nLoad(get('loads', b.loadId)))}</div><div class="sub">${esc(b.date)} · ${esc(nBrass(get('brass', b.brassId)))}</div></div><div class="ttl">${batchLeft(b)}</div></div>`)).join('') || empty('No loaded rounds.')}
@@ -1487,6 +1487,7 @@ const views = {
     const series = [...new Set(list.map(l => l.series).filter(Boolean))].sort(nat);
     const grp = k => list.filter(l => (l.status || 'dev') === k).sort(SORTS.loads);
     return `<div class="btns"><button class="btn pri" data-act="newLoad">+ New load</button><button class="btn" data-act="ladder">Ladder planner</button><button class="btn" data-act="notebook">📖 Import notebook</button></div>
+      ${card('#/batches', `<div class="row"><div class="grow ttl">Batches</div><span class="sub">${S.batches.length} ›</span></div>`)}
       ${S.rifles.length > 1 ? `<select class="filter" data-filter="rifle"><option value="">All rifles</option>${S.rifles.map(r => `<option value="${r.id}"${r.id === rf ? ' selected' : ''}>${esc(nRifle(r))}</option>`).join('')}</select>` : ''}
       ${series.length ? `<h2>Test series</h2>${series.map(t => card('#/series/' + encodeURIComponent(t), `<div class="row"><div class="grow ttl">${esc(t)}</div><span class="sub">${list.filter(l => l.series === t).length} loads ›</span></div>`)).join('')}` : ''}
       ${STATUS.map(([k, lbl]) => { const g = grp(k); return g.length ? `<h2>${lbl}</h2>${g.map(loadCard).join('')}` : ''; }).join('') || empty('No load recipes yet.')}`;
@@ -1605,11 +1606,16 @@ const views = {
       <div class="btns"><button class="btn pri" data-act="newBatch" data-brass="${br.id}">+ Load a batch</button><button class="btn" data-act="editBrass" data-id="${br.id}">Edit lot</button></div>
       <h2>Life history</h2>${st.hist.length ? `<div class="tblwrap"><table><tr><th>Date</th><th>Load</th><th>Qty</th><th>Sizing</th><th>Anneal</th><th>Trim</th><th>Length</th></tr>${[...st.hist].reverse().map(b => `<tr data-go="#/batch/${b.id}"><td>${esc(b.date)}</td><td>${esc(nLoad(get('loads', b.loadId)))}</td><td>${b.qty}</td><td>${esc(b.sizing === 'fl' ? 'FL' : b.sizing === 'bump' ? 'FL+bump' : b.sizing === 'neck' ? 'Neck' : '–')}</td><td>${b.annealed ? '✓' : ''}</td><td>${b.trimmed ? '✓' : ''}</td><td>${b.measuredLen != null ? fLen(b.measuredLen) : ''}</td></tr>`).join('')}</table></div>` : empty('Not loaded yet.')}`;
   },
-  setup() {
+  stock() {
     const it = (href, t, n) => card(href, `<div class="row"><div class="grow ttl">${t}</div><span class="sub">${n} ›</span></div>`);
     return `<div class="btns"><button class="btn pri" data-act="scan">▦ Scan barcode</button><button class="btn pri" data-act="photo">📷 Photo of packet</button></div>
-      <h2>Equipment &amp; components</h2>
-      ${it('#/rifles', 'Rifles', S.rifles.length)}${it('#/bullets', 'Bullets', S.bullets.length)}${it('#/powders', 'Propellants', S.powders.length)}${it('#/primers', 'Primers', S.primers.length)}${it('#/brass', 'Brass lots', S.brass.length)}
+      <h2>Components</h2>
+      ${it('#/bullets', 'Bullets', S.bullets.length)}${it('#/powders', 'Propellants', S.powders.length)}${it('#/primers', 'Primers', S.primers.length)}${it('#/brass', 'Brass lots', S.brass.length)}`;
+  },
+  setup() {
+    const it = (href, t, n) => card(href, `<div class="row"><div class="grow ttl">${t}</div><span class="sub">${n} ›</span></div>`);
+    return `<h2>Equipment</h2>
+      ${it('#/rifles', 'Rifles', S.rifles.length)}
       <h2>App</h2>
       ${sbReady() ? `<div class="btns"><button class="btn pri" data-act="sync">⟳ Sync between devices</button></div>` : ''}
       <div class="btns"><button class="btn" data-act="settings">Settings, units &amp; brass rules</button><button class="btn" data-act="ai">Photo reading (AI key)</button><button class="btn" data-act="notebook">📖 Import notebook pages</button></div>
@@ -1686,8 +1692,8 @@ async function importFile(file) {
 }
 
 /* ---------- routing & events ---------- */
-const TITLES = { sheet: 'Loading log sheet', home: 'Reload Log', loads: 'Load recipes', load: 'Load', series: 'Test series', batches: 'Batches', batch: 'Batch', range: 'Range sessions', session: 'Range session', brass: 'Brass lots', brasslot: 'Brass lot', setup: 'Setup', rifles: 'Rifles', bullets: 'Bullets', powders: 'Propellants', primers: 'Primers' };
-const TAB_OF = { sheet: 'batches', load: 'loads', series: 'loads', batch: 'batches', session: 'range', brasslot: 'brass', rifles: 'setup', bullets: 'setup', powders: 'setup', primers: 'setup' };
+const TITLES = { sheet: 'Loading log sheet', home: 'Reload Log', loads: 'Load recipes', load: 'Load', series: 'Test series', batches: 'Batches', batch: 'Batch', range: 'Range sessions', session: 'Range session', brass: 'Brass lots', brasslot: 'Brass lot', setup: 'Setup', stock: 'Stock', rifles: 'Rifles', bullets: 'Bullets', powders: 'Propellants', primers: 'Primers' };
+const TAB_OF = { sheet: 'loads', batches: 'loads', load: 'loads', series: 'loads', batch: 'loads', session: 'range', brass: 'stock', brasslot: 'stock', rifles: 'setup', bullets: 'stock', powders: 'stock', primers: 'stock' };
 const query = {};
 function route() {
   const [path] = (location.hash || '#/home').slice(2).split('?');

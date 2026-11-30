@@ -1,4 +1,4 @@
-const CACHE = 'reload-log-v1.20.0';
+const CACHE = 'reload-log-v1.21.0';
 const FILES = ['./', './index.html', './app.js', './config.js', './styles.css', './manifest.json', './icon-192.png', './icon-512.png', './icon-180.png', './vendor/html5-qrcode.min.js'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
