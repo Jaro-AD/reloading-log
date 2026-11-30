@@ -1,7 +1,7 @@
 'use strict';
 /* Reload Log — reloading + range data, all stored on this device (IndexedDB). */
 
-const APP_VERSION = '1.26.0';
+const APP_VERSION = '1.27.0';
 const GR_TO_G = 0.06479891;
 const MOA_MM_PER_100M = 29.0888;
 const COLS = ['rifles', 'bullets', 'powders', 'primers', 'brass', 'loads', 'batches', 'sessions'];
@@ -1451,10 +1451,10 @@ async function termsGate() {
   if (await termsAgreed()) { _termsPending = false; return; }
   _termsPending = true;
   openForm({
-    title: 'Welcome to Reload Log', saveLabel: 'I agree — start',
+    title: 'Welcome to Reload Log', saveLabel: 'I agree — open the user manual',
     intro: `<div class="card" style="font-size:14px;line-height:1.5">${TERMS_HTML}</div>`,
     fields: [{ k: 'agree', label: 'I have read and agree to the above', type: 'check' }],
-    onSave: async o => { if (!o.agree) return 'Please tick the box to continue.'; await kvSet('terms', TERMS_VERSION); try { localStorage.setItem('rl-terms-v', String(TERMS_VERSION)); } catch (_) {} _termsPending = false; }
+    onSave: async o => { if (!o.agree) return 'Please tick the box to continue.'; await kvSet('terms', TERMS_VERSION); try { localStorage.setItem('rl-terms-v', String(TERMS_VERSION)); } catch (_) {} _termsPending = false; return { go: '#/guide' }; }
   });
   const x = $('#modal [data-close]'); if (x) x.remove(); // must agree before using the app
 }
@@ -1596,6 +1596,7 @@ const views = {
     const recent = [...S.sessions].sort(byDate).reverse().slice(0, 3);
     const first = !S.rifles.length;
     return `
+      <a class="card" href="#/guide" style="display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit"><span style="font-size:24px">📘</span><div class="grow"><div class="ttl">User manual</div><div class="sub">New to Reload Log? Start here — first steps and how everything works.</div></div><span class="sub">›</span></a>
       ${first ? `<div class="card"><div class="ttl">Welcome</div><div class="sub" style="margin:6px 0 10px">Start by adding your rifle under Setup, then your bullets, propellant, primers and brass lots under Stock. Then create load recipes, load batches and record them at the range.</div><a class="btn pri" href="#/setup" style="display:inline-block;text-decoration:none">Go to Setup</a></div>` : ''}
       <div class="btns"><button class="btn pri" data-act="newBatch">+ Load a batch</button><button class="btn pri" data-act="newSession">+ Range session</button></div>
       ${alerts.length ? `<details class="card pgroup" data-alerts="1"${query.alertsOpen ? ' open' : ''} style="margin-top:14px">
@@ -1729,6 +1730,12 @@ const views = {
       <div class="btns"><button class="btn pri" data-act="newBatch" data-brass="${br.id}">+ Load a batch</button><button class="btn" data-act="editBrass" data-id="${br.id}">Edit lot</button></div>
       <h2>Life history</h2>${st.hist.length ? `<div class="tblwrap"><table><tr><th>Date</th><th>Load</th><th>Qty</th><th>Sizing</th><th>Anneal</th><th>Trim</th><th>Length</th></tr>${[...st.hist].reverse().map(b => `<tr data-go="#/batch/${b.id}"><td>${esc(b.date)}</td><td>${esc(nLoad(get('loads', b.loadId)))}</td><td>${b.qty}</td><td>${esc(b.sizing === 'fl' ? 'FL' : b.sizing === 'bump' ? 'FL+bump' : b.sizing === 'neck' ? 'Neck' : '–')}</td><td>${b.annealed ? '✓' : ''}</td><td>${b.trimmed ? '✓' : ''}</td><td>${b.measuredLen != null ? fLen(b.measuredLen) : ''}</td></tr>`).join('')}</table></div>` : empty('Not loaded yet.')}`;
   },
+  guide() {
+    const g = window.RL_GUIDE || [];
+    return `<div class="card"><div class="ttl">📘 Reload Log user manual</div><div class="sub">Tap a topic to open it. New here? Start with the first one.</div></div>
+      ${g.map(([t, html], i) => `<details class="card guide"${i === 0 ? ' open' : ''}><summary class="ttl" style="cursor:pointer">${esc(t)}</summary><div class="guidebody">${html}</div></details>`).join('')}
+      <div class="disclaimer">Reload Log v${APP_VERSION}</div>`;
+  },
   data() {
     const m = makersInStock();
     const sec = (kind, title) => {
@@ -1749,7 +1756,8 @@ const views = {
   },
   setup() {
     const it = (href, t, n) => card(href, `<div class="row"><div class="grow ttl">${t}</div><span class="sub">${n} ›</span></div>`);
-    return `<h2>Equipment</h2>
+    return `<a class="card" href="#/guide" style="display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit"><span style="font-size:24px">📘</span><div class="grow"><div class="ttl">User manual</div><div class="sub">First steps and how every part of the app works</div></div><span class="sub">›</span></a>
+      <h2>Equipment</h2>
       ${it('#/rifles', 'Rifles', S.rifles.length)}
       <h2>Beta</h2>
       <div class="btns"><button class="btn pri" data-act="shareApp">↗ Share the app</button><button class="btn" data-act="feedback">✉ Send feedback</button><button class="btn" data-act="terms">Terms &amp; privacy</button></div>
@@ -1829,8 +1837,8 @@ async function importFile(file) {
 }
 
 /* ---------- routing & events ---------- */
-const TITLES = { data: 'Load data', sheet: 'Loading log sheet', home: 'Reload Log', loads: 'Load recipes', load: 'Load', series: 'Test series', batches: 'Batches', batch: 'Batch', range: 'Range sessions', session: 'Range session', brass: 'Brass lots', brasslot: 'Brass lot', setup: 'Setup', stock: 'Stock', rifles: 'Rifles', bullets: 'Bullets', powders: 'Propellants', primers: 'Primers' };
-const TAB_OF = { sheet: 'batches', load: 'loads', series: 'loads', batch: 'batches', session: 'range', brass: 'stock', brasslot: 'stock', rifles: 'setup', bullets: 'stock', powders: 'stock', primers: 'stock' };
+const TITLES = { guide: 'User manual', data: 'Load data', sheet: 'Loading log sheet', home: 'Reload Log', loads: 'Load recipes', load: 'Load', series: 'Test series', batches: 'Batches', batch: 'Batch', range: 'Range sessions', session: 'Range session', brass: 'Brass lots', brasslot: 'Brass lot', setup: 'Setup', stock: 'Stock', rifles: 'Rifles', bullets: 'Bullets', powders: 'Propellants', primers: 'Primers' };
+const TAB_OF = { guide: 'setup', sheet: 'batches', load: 'loads', series: 'loads', batch: 'batches', session: 'range', brass: 'stock', brasslot: 'stock', rifles: 'setup', bullets: 'stock', powders: 'stock', primers: 'stock' };
 const query = {};
 function route() {
   const [path] = (location.hash || '#/home').slice(2).split('?');

@@ -87,3 +87,11 @@ select:focus,input:focus,textarea:focus{outline:2px solid var(--acc);outline-off
 .pgroup summary::-webkit-details-marker{display:none}
 .pgroup[open]>summary{border-bottom:1px solid var(--line);padding-bottom:10px}
 .pgroup .card{background:var(--card2);margin-bottom:8px}
+.guide summary{list-style:none}
+.guide summary::-webkit-details-marker{display:none}
+.guide summary::after{content:'▾';float:right;color:var(--mut)}
+.guide[open] summary::after{content:'▴'}
+.guidebody{font-size:14px;line-height:1.55;margin-top:8px}
+.guidebody ol,.guidebody ul{padding-left:20px;margin:6px 0}
+.guidebody li{margin-bottom:6px}
+.guidebody table td{white-space:normal;vertical-align:top}
