@@ -1,7 +1,7 @@
 'use strict';
 /* Reload Log — reloading + range data, all stored on this device (IndexedDB). */
 
-const APP_VERSION = '1.23.0';
+const APP_VERSION = '1.24.0';
 const GR_TO_G = 0.06479891;
 const MOA_MM_PER_100M = 29.0888;
 const COLS = ['rifles', 'bullets', 'powders', 'primers', 'brass', 'loads', 'batches', 'sessions'];
@@ -1547,7 +1547,9 @@ const views = {
     return `
       ${first ? `<div class="card"><div class="ttl">Welcome</div><div class="sub" style="margin:6px 0 10px">Start by adding your rifle under Setup, then your bullets, propellant, primers and brass lots under Stock. Then create load recipes, load batches and record them at the range.</div><a class="btn pri" href="#/setup" style="display:inline-block;text-decoration:none">Go to Setup</a></div>` : ''}
       <div class="btns"><button class="btn pri" data-act="newBatch">+ Load a batch</button><button class="btn pri" data-act="newSession">+ Range session</button></div>
-      <h2>Alerts</h2>${alerts.join('') || empty('Nothing due — brass and stock are fine.')}
+      ${alerts.length ? `<details class="card pgroup" data-alerts="1"${query.alertsOpen ? ' open' : ''} style="margin-top:14px">
+        <summary style="cursor:pointer;list-style:none"><div class="row"><div class="grow ttl">⚠ Alerts</div>${pill(alerts.some(a => a.includes('alert bad')) ? 'bad' : 'warn', alerts.length + ' to check')}<span class="sub aarrow" style="margin-left:6px">${query.alertsOpen ? '▲' : '▼'}</span></div><div class="sub ahint">${query.alertsOpen ? 'Tap to hide' : 'Tap to show brass work due and low stock'}</div></summary>
+        <div style="margin-top:10px">${alerts.join('')}</div></details>` : `<div class="card" style="margin-top:14px"><div class="row"><div class="grow ttl">✓ Alerts</div>${pill('ok', 'None')}</div><div class="sub">Nothing due — brass and stock are fine.</div></div>`}
       <h2>Loaded ammo ready</h2>${ready.map(b => card('#/batch/' + b.id, `<div class="row"><div class="grow"><div class="ttl">${esc(nLoad(get('loads', b.loadId)))}</div><div class="sub">${esc(b.date)} · ${esc(nBrass(get('brass', b.brassId)))}</div></div><div class="ttl">${batchLeft(b)}</div></div>`)).join('') || empty('No loaded rounds.')}
       <h2>Recent range sessions</h2>${recent.map(sessionCard).join('') || empty('No sessions yet.')}`;
   },
@@ -1846,7 +1848,11 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => { const k = e.target.dataset && e.target.dataset.csearch; if (k) { compFilter(k).q = e.target.value; applyCompFilter(k); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
-document.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.pg) (query.openPg = query.openPg || {})[d.dataset.pg] = d.open; }, true);
+document.addEventListener('toggle', e => {
+  const d = e.target; if (!d || !d.dataset) return;
+  if (d.dataset.pg) (query.openPg = query.openPg || {})[d.dataset.pg] = d.open;
+  if (d.dataset.alerts) { query.alertsOpen = d.open; const s = d.querySelector('.ahint'), arrow = d.querySelector('.aarrow'); if (arrow) arrow.textContent = d.open ? '▲' : '▼'; if (s) s.textContent = d.open ? 'Tap to hide' : 'Tap to show brass work due and low stock'; }
+}, true);
 $('#back').onclick = () => history.length > 1 ? history.back() : (location.hash = '#/home');
 window.addEventListener('hashchange', () => { closeModal(); render(); });
 
