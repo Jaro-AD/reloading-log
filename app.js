@@ -1,7 +1,7 @@
 'use strict';
 /* Reload Log — reloading + range data, all stored on this device (IndexedDB). */
 
-const APP_VERSION = '1.21.0';
+const APP_VERSION = '1.22.0';
 const GR_TO_G = 0.06479891;
 const MOA_MM_PER_100M = 29.0888;
 const COLS = ['rifles', 'bullets', 'powders', 'primers', 'brass', 'loads', 'batches', 'sessions'];
@@ -1693,7 +1693,7 @@ async function importFile(file) {
 
 /* ---------- routing & events ---------- */
 const TITLES = { sheet: 'Loading log sheet', home: 'Reload Log', loads: 'Load recipes', load: 'Load', series: 'Test series', batches: 'Batches', batch: 'Batch', range: 'Range sessions', session: 'Range session', brass: 'Brass lots', brasslot: 'Brass lot', setup: 'Setup', stock: 'Stock', rifles: 'Rifles', bullets: 'Bullets', powders: 'Propellants', primers: 'Primers' };
-const TAB_OF = { sheet: 'loads', batches: 'loads', load: 'loads', series: 'loads', batch: 'loads', session: 'range', brass: 'stock', brasslot: 'stock', rifles: 'setup', bullets: 'stock', powders: 'stock', primers: 'stock' };
+const TAB_OF = { sheet: 'batches', load: 'loads', series: 'loads', batch: 'batches', session: 'range', brass: 'stock', brasslot: 'stock', rifles: 'setup', bullets: 'stock', powders: 'stock', primers: 'stock' };
 const query = {};
 function route() {
   const [path] = (location.hash || '#/home').slice(2).split('?');
