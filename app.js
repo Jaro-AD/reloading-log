@@ -1,7 +1,7 @@
 'use strict';
 /* Reload Log — reloading + range data, all stored on this device (IndexedDB). */
 
-const APP_VERSION = '1.24.0';
+const APP_VERSION = '1.25.0';
 const GR_TO_G = 0.06479891;
 const MOA_MM_PER_100M = 29.0888;
 const COLS = ['rifles', 'bullets', 'powders', 'primers', 'brass', 'loads', 'batches', 'sessions'];
@@ -790,7 +790,7 @@ function chargeHint(o) {
 }
 function loadForm(l, copyFrom) {
   if (!l && needComponents()) return;
-  const v = l || (copyFrom ? { ...copyFrom, name: (copyFrom.name || '') + ' (copy)', id: undefined, status: 'dev' } : { status: 'dev' });
+  const v = l || (copyFrom ? { ...copyFrom, name: (copyFrom.name || '') + ' (copy)', id: undefined, status: 'dev', provenVel: null, provenTemp: null, provenDate: null } : { status: 'dev' });
   openForm({
     title: l ? 'Edit load' : 'New load recipe', values: v,
     fields: [
@@ -809,9 +809,13 @@ function loadForm(l, copyFrom) {
       { k: 'source', label: 'Data source', full: true, ph: 'e.g. Somchem manual 2023, p.88' },
       { k: 'status', label: 'Status', type: 'select', options: STATUS, noBlank: true },
       { k: 'series', label: 'Test series tag', ph: 'groups ladder tests' },
+      { type: 'section', label: 'Average velocity (proven load)' },
+      { k: 'provenVel', label: 'Average velocity', type: 'u', dim: 'vel', help: 'Enter it yourself, e.g. from your chronograph' },
+      { k: 'provenTemp', label: 'Measured at temperature', type: 'u', dim: 'temp' },
+      { k: 'provenDate', label: 'Date measured', type: 'date', noDefault: true },
       { k: 'notes', label: 'Notes', type: 'textarea' }
     ],
-    hint: o => { const c = roundCost(o, o.brassId); return chargeHint(o) + (c && c.total != null ? `<div class="sub">Cost ≈ <b>${money(c.total)}</b> per round${costNote(c)}</div>` : ''); },
+    hint: o => { const c = roundCost(o, o.brassId); return chargeHint(o) + (o.status === 'proven' && o.provenVel == null ? `<div class="alert">Proven load — enter its <b>average velocity</b> and the temperature it was measured at (bottom of this form).</div>` : '') + (c && c.total != null ? `<div class="sub">Cost ≈ <b>${money(c.total)}</b> per round${costNote(c)}</div>` : ''); },
     onSave: o => {
       if (o.maxCharge != null && o.charge > o.maxCharge) return 'Charge is over the manual maximum.';
       if (o.charge <= 0) return 'Charge must be more than 0.';
