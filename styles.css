@@ -95,3 +95,9 @@ select:focus,input:focus,textarea:focus{outline:2px solid var(--acc);outline-off
 .guidebody ol,.guidebody ul{padding-left:20px;margin:6px 0}
 .guidebody li{margin-bottom:6px}
 .guidebody table td{white-space:normal;vertical-align:top}
+
+.tgtgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.tgt{background:var(--card,#1a1a1a);border:1px solid var(--line);border-radius:10px;padding:0;overflow:hidden;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.tgt img{display:block;width:100%;aspect-ratio:1;object-fit:cover}
+.tgt span{display:block;font-size:12px;padding:5px 7px;opacity:.85}
+.tgtimg{display:block;width:100%;max-height:60vh;object-fit:contain;border-radius:10px;margin-bottom:10px;background:#000}

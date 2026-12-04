@@ -1,10 +1,10 @@
 'use strict';
 /* Reload Log — reloading + range data, all stored on this device (IndexedDB). */
 
-const APP_VERSION = '1.27.0';
+const APP_VERSION = '1.28.0';
 const GR_TO_G = 0.06479891;
 const MOA_MM_PER_100M = 29.0888;
-const COLS = ['rifles', 'bullets', 'powders', 'primers', 'brass', 'loads', 'batches', 'sessions'];
+const COLS = ['rifles', 'bullets', 'powders', 'primers', 'brass', 'loads', 'batches', 'sessions', 'targets'];
 const SIZING = [['neck', 'Neck size'], ['fl', 'Full-length resize'], ['bump', 'FL + shoulder bump'], ['none', 'No sizing (new brass)']];
 const STATUS = [['dev', 'In development'], ['proven', 'Proven / accurate'], ['rejected', 'Rejected']];
 const PRIMER_SIZES = ['Small Rifle', 'Small Rifle Magnum', 'Large Rifle', 'Large Rifle Magnum', 'Small Pistol', 'Large Pistol', 'Other'].map(x => [x, x]);
@@ -64,7 +64,7 @@ function blank() {
   return {
     v: 1,
     settings: { lenUnit: 'mm', distance: 100, flAfter: 3, annealEvery: 5, retireAt: null, lowBullets: 50, lowPrimers: 100, lowPowderG: 200, currency: 'R', brassLife: 5 },
-    rifles: [], bullets: [], powders: [], primers: [], brass: [], loads: [], batches: [], sessions: [], products: {}
+    rifles: [], bullets: [], powders: [], primers: [], brass: [], loads: [], batches: [], sessions: [], targets: [], products: {}
   };
 }
 function idb() {
@@ -822,7 +822,7 @@ function loadForm(l, copyFrom) {
       if (o.charge <= 0) return 'Charge must be more than 0.';
       const n = upsert('loads', l, o); return l ? null : { go: '#/load/' + n.id };
     },
-    onDelete: l && (() => inUse('batches were loaded with this recipe', S.batches.filter(b => b.loadId === l.id).length) || remove('loads', l.id)),
+    onDelete: l && (() => inUse('batches were loaded with this recipe', S.batches.filter(b => b.loadId === l.id).length) || (remove('loads', l.id), S.targets = S.targets.filter(t => t.loadId !== l.id))),
     afterDelete: '#/loads'
   });
 }
@@ -1570,6 +1570,67 @@ function velSection(l) {
   const devTable = `<h2>Velocity tests (${tests.length}/${TEST_SLOTS})</h2>${tests.length ? `<div class="tblwrap"><table><tr><th>#</th><th>Date</th><th>Season</th><th>Speed ${velU()}</th><th>Ammo ${uLbl('temp')}</th><th>Air ${uLbl('temp')}</th><th>Hum %</th></tr>${tests.map((t, i) => `<tr><td>${i + 1}</td><td>${esc(t.date || '')}</td><td>${esc(t.season || '')}</td><td>${fU('vel', t.vel, false)}</td><td>${t.ammoTemp != null ? fU('temp', t.ammoTemp, false) : ''}</td><td>${t.airTemp != null ? fU('temp', t.airTemp, false) : ''}</td><td>${t.humidity ?? ''}</td></tr>`).join('')}<tr><td></td><td colspan="2"><b>Average</b></td><td><b>${fU('vel', testsAvg(l), false)}</b></td><td colspan="3"></td></tr></table></div>` : empty('No tests recorded yet.')}<div class="btns"><button class="btn${l.status !== 'proven' ? ' pri' : ''}" data-act="velTests" data-id="${l.id}">${tests.length ? 'Edit' : 'Enter'} velocity tests</button></div>`;
   return l.status === 'proven' ? approved + (tests.length ? devTable : '') : devTable + (l.provenVel != null ? approved : '');
 }
+/* ---------- target photos per load (stored compressed in the data, so they sync and back up) ---------- */
+const targetsOf = l => S.targets.filter(t => t.loadId === l.id).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created || 0) - (a.created || 0));
+function shrinkPhoto(file, max = 1200, q = 0.7) {
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      res(c.toDataURL('image/jpeg', q));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Could not open the photo')); };
+    img.src = url;
+  });
+}
+function pickTarget(loadId) {
+  let inp = $('#targetfile');
+  if (!inp) { inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.setAttribute('capture', 'environment'); inp.id = 'targetfile'; inp.hidden = true; document.body.appendChild(inp); }
+  inp.onchange = async () => {
+    const f = inp.files[0]; inp.value = ''; if (!f) return;
+    try { targetForm(get('loads', loadId), null, await shrinkPhoto(f)); } catch (e) { alert(e.message); }
+  };
+  inp.click();
+}
+function targetForm(l, t, img) {
+  if (!l) return;
+  const n = testsOf(l).length;
+  const pic = img || (t && t.img);
+  openForm({
+    title: (t ? 'Target photo — ' : 'New target photo — ') + nLoad(l),
+    values: t ? { ...t, test: t.test != null ? String(t.test) : '' } : { distance: S.settings.distance },
+    intro: pic ? `<img class="tgtimg" src="${pic}" alt="Target">` : '',
+    fields: [
+      { k: 'date', label: 'Date shot', type: 'date' },
+      { k: 'test', label: 'Velocity test', type: 'select', options: Array.from({ length: Math.max(n, TEST_SLOTS) }, (_, i) => [String(i + 1), 'Test ' + (i + 1) + (i < n && testsOf(l)[i].date ? ' (' + testsOf(l)[i].date + ')' : '')]), help: 'Optional — link the photo to one of the 5 tests' },
+      { k: 'distance', label: 'Distance', type: 'u', dim: 'dist' },
+      { k: 'shots', label: 'Shots in group', type: 'num' },
+      { k: 'groupMm', label: 'Group size', type: 'u', dim: 'group' },
+      { k: 'notes', label: 'Notes', type: 'textarea', ph: 'wind, point of impact, flyers…' }
+    ],
+    hint: o => o.groupMm && o.distance ? `<div class="card kv"><div>Group<b>${fx(moa(o.groupMm, o.distance), 2)} MOA</b></div></div>` : '',
+    onSave: o => { o.test = o.test ? +o.test : null; upsert('targets', t, t ? o : { loadId: l.id, img, ...o }); },
+    onDelete: t && (() => remove('targets', t.id))
+  });
+}
+function viewTarget(id) {
+  const t = get('targets', id); if (!t) return;
+  const l = get('loads', t.loadId);
+  const m = $('#modal');
+  m.innerHTML = `<div class="sheet"><div class="sheet-h"><h3>Target · ${esc(t.date || '')}</h3><button type="button" data-close aria-label="Close">✕</button></div>
+    <img class="tgtimg" src="${t.img}" alt="Target">
+    <div class="card kv"><div>Test<b>${t.test ? '#' + t.test : '–'}</b></div><div>Distance<b>${t.distance ? fU('dist', t.distance) : '–'}</b></div><div>Shots<b>${t.shots ?? '–'}</b></div><div>Group<b>${t.groupMm ? fU('group', t.groupMm) + (t.distance ? ' · ' + fx(moa(t.groupMm, t.distance), 2) + ' MOA' : '') : '–'}</b></div></div>
+    ${t.notes ? `<div class="note">${esc(t.notes)}</div>` : ''}
+    <div class="frow"><button type="button" class="btn pri" id="tgtedit">Edit details</button><a class="btn" href="${t.img}" download="target-${esc((l ? nLoad(l) : 'load').replace(/[^\w.-]+/g, '_'))}-${esc(t.date || '')}.jpg">Save image</a></div></div>`;
+  m.hidden = false;
+  $('#tgtedit').onclick = () => targetForm(l, t);
+}
+function targetSection(l) {
+  const ts = targetsOf(l);
+  return `<h2>Target photos (${ts.length})</h2>${ts.length ? `<div class="tgtgrid">${ts.map(t => `<button type="button" class="tgt" data-act="viewTarget" data-id="${t.id}"><img src="${t.img}" alt="Target" loading="lazy"><span>${esc(t.date || '')}${t.test ? ' · T' + t.test : ''}${t.groupMm && t.distance ? ' · ' + fx(moa(t.groupMm, t.distance), 2) + ' MOA' : ''}</span></button>`).join('')}</div>` : empty('No target photos yet.')}<div class="btns"><button class="btn" data-act="addTarget" data-id="${l.id}">📷 Add target photo</button></div>`;
+}
 function loadCard(l) {
   const s = loadSummary(l.id);
   return card('#/load/' + l.id, `<div class="row"><div class="grow ttl">${esc(nLoad(l))}</div>${statusPill(l.status)}</div>
@@ -1633,6 +1694,7 @@ const views = {
       <div class="btns"><button class="btn pri" data-act="newBatch" data-load="${l.id}">+ Load a batch</button><button class="btn" data-act="editLoad" data-id="${l.id}">Edit</button><button class="btn" data-act="copyLoad" data-id="${l.id}">Copy &amp; tweak</button></div>
       ${l.series ? `<a class="card" href="#/series/${encodeURIComponent(l.series)}"><span class="sub">Part of test series</span> <b>${esc(l.series)}</b> ›</a>` : ''}
       ${velSection(l)}
+      ${targetSection(l)}
       <h2>Cost per round (current prices)</h2>${costBreakdown(roundCost(l))}
       <h2>Performance</h2>
       <div class="card kv" style="margin-top:0"><div>Shots<b>${s.shots}</b></div><div>Avg vel<b>${fx(s.avg, 0)}</b></div><div>ES (all)<b>${fx(s.es, 0)}</b></div><div>SD (all)<b>${fx(s.sd, 1)}</b></div><div>Best group<b>${s.bestMoa ? fx(s.bestMoa, 2) + ' MOA' : '–'}</b></div><div>Avg group<b>${s.avgMoa ? fx(s.avgMoa, 2) + ' MOA' : '–'}</b></div></div>
@@ -1830,7 +1892,7 @@ function csvExport() {
 async function importFile(file) {
   try {
     const d = JSON.parse(await file.text());
-    if (!d || typeof d !== 'object' || !COLS.every(c => Array.isArray(d[c]))) throw new Error('Not a Reload Log backup file.');
+    if (!d || typeof d !== 'object' || !['rifles', 'loads', 'batches', 'sessions'].every(c => Array.isArray(d[c]))) throw new Error('Not a Reload Log backup file.');
     if (!confirm(`Replace ALL data on this device with this backup?\n(${d.loads.length} loads, ${d.batches.length} batches, ${d.sessions.length} sessions)`)) return;
     S = normalise(d); await save(); render(); alert('Backup restored.');
   } catch (e) { alert('Import failed: ' + e.message); }
@@ -1862,6 +1924,8 @@ const ACTIONS = {
   newBatch: d => batchForm(null, { loadId: d.load || undefined, brassId: d.brass || undefined, rifleId: d.rifle || undefined }),
   editBatch: d => batchForm(get('batches', d.id)),
   velTests: d => velTestsForm(get('loads', d.id)),
+  addTarget: d => pickTarget(d.id),
+  viewTarget: d => viewTarget(d.id),
   approvedVel: d => approvedVelForm(get('loads', d.id)),
   newLoad: () => loadForm(), editLoad: d => loadForm(get('loads', d.id)), copyLoad: d => loadForm(null, get('loads', d.id)),
   ladder: () => ladderForm(),

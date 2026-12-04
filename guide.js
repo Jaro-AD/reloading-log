@@ -15,7 +15,7 @@ window.RL_GUIDE = [
   ['The tabs at the bottom', `
     <table>
       <tr><td><b>Home</b></td><td>Quick buttons, ⚠ Alerts (tap to open), loaded ammo ready, recent range sessions.</td></tr>
-      <tr><td><b>Loads</b></td><td>Load recipes, ladder / test series, velocity tests, 📖 notebook import.</td></tr>
+      <tr><td><b>Loads</b></td><td>Load recipes, ladder / test series, velocity tests, target photos, 📖 notebook import.</td></tr>
       <tr><td><b>Batches</b></td><td>Every loading session, rounds left, 📋 loading log sheet with totals.</td></tr>
       <tr><td><b>Range</b></td><td>Range sessions, strings, ES / SD, group size in MOA and mil.</td></tr>
       <tr><td><b>Stock</b></td><td>Bullets, propellants, primers and brass lots; scan and photo stock-in.</td></tr>
@@ -56,6 +56,7 @@ window.RL_GUIDE = [
       <li><b>Ladder planner:</b> creates a charge or seating-depth test series (optionally with batches) and charts velocity and group per step.</li>
       <li><b>Velocity tests:</b> up to 5 per load in development — date, season, speed, ammo and air temperature, humidity.</li>
       <li><b>Proven load:</b> Edit → status <i>Proven</i>, and enter the <b>average velocity</b> and the temperature it was measured at.</li>
+      <li><b>Target photos:</b> on the load page tap <b>📷 Add target photo</b>, photograph the shot target, then add the date, which velocity test it belongs to, distance, shots and group size (MOA is worked out). Tap a photo to view it full size, edit it or save the image. Photos sync and are in backups.</li>
       <li><b>📖 Import notebook:</b> photograph handwritten load pages; AI turns them into recipes and results (history only — no stock used).</li>
     </ul>`],
   ['Loading batches', `
